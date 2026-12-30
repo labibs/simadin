@@ -37,8 +37,11 @@ Sesuaikan port dan kredensial dengan instalasi MySQL Anda. Setelah mengubah `.en
 ```bash
 php artisan config:clear
 php artisan migrate
+php artisan app:create-admin-user
 php artisan serve
 ```
+
+Login memakai email dan kata sandi akun yang dibuat lewat perintah admin di atas. Untuk alamat frontend selain `localhost:3000`, masukkan host frontend ke `CORS_ALLOWED_ORIGINS` dan `SANCTUM_STATEFUL_DOMAINS` pada `.env` backend.
 
 Jika memakai MAMP, buka aplikasi MAMP dan klik **Start Servers**. Lihat port MySQL pada pengaturan Ports MAMP, lalu samakan `DB_PORT` di `.env`. Pada mesin pengembangan yang dicek untuk prototipe, belum ada server MySQL yang menerima koneksi di port `3306` maupun `8889`.
 

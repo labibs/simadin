@@ -10,7 +10,23 @@ class Grade extends Model
 {
     protected $fillable = ['level_id', 'name', 'sort_order', 'is_active'];
 
-    protected function casts(): array { return ['sort_order' => 'integer', 'is_active' => 'boolean']; }
-    public function level(): BelongsTo { return $this->belongsTo(Level::class); }
-    public function classrooms(): HasMany { return $this->hasMany(Classroom::class); }
+    protected function casts(): array
+    {
+        return ['sort_order' => 'integer', 'is_active' => 'boolean'];
+    }
+
+    public function level(): BelongsTo
+    {
+        return $this->belongsTo(Level::class);
+    }
+
+    public function classrooms(): HasMany
+    {
+        return $this->hasMany(Classroom::class);
+    }
+
+    public function subjectOfferings(): HasMany
+    {
+        return $this->hasMany(SubjectOffering::class);
+    }
 }

@@ -15,7 +15,23 @@ class Semester extends Model
         return ['starts_on' => 'date', 'ends_on' => 'date', 'is_active' => 'boolean'];
     }
 
-    public function academicYear(): BelongsTo { return $this->belongsTo(AcademicYear::class); }
-    public function teacherAssignments(): HasMany { return $this->hasMany(TeacherAssignment::class); }
-    public function reportCards(): HasMany { return $this->hasMany(ReportCard::class); }
+    public function academicYear(): BelongsTo
+    {
+        return $this->belongsTo(AcademicYear::class);
+    }
+
+    public function teacherAssignments(): HasMany
+    {
+        return $this->hasMany(TeacherAssignment::class);
+    }
+
+    public function studentAssessments(): HasMany
+    {
+        return $this->hasMany(StudentAssessment::class);
+    }
+
+    public function reportCards(): HasMany
+    {
+        return $this->hasMany(ReportCard::class);
+    }
 }

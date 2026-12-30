@@ -1,105 +1,213 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { apiFetch } from "../../api-client";
 import { Icon } from "../../icon";
 
-const summary = [
-  { icon: "calendar" as const, label: "Periode akademik", value: "Belum diatur", note: "Tahun ajaran & semester", tone: "green" },
-  { icon: "users" as const, label: "Data santri", value: "Belum tersedia", note: "Master data belum diisi", tone: "blue" },
-  { icon: "book" as const, label: "Penugasan guru", value: "Belum tersedia", note: "Menunggu setup akademik", tone: "amber" },
-  { icon: "file" as const, label: "Progres rapor", value: "Belum dimulai", note: "Belum ada periode aktif", tone: "violet" },
+type Section = "persiapan" | "data" | "evaluasi";
+type AcademicYear = { id: number; name: string; semesters?: { id: number; name: string; is_active: boolean }[] };
+type Row = Record<string, unknown> & { id: number };
+type Page = { data: Row[]; total: number };
+type OverviewData = { students: number; teachers: number; grades: number; reports: number; enrollments: number; subjectGrades: number; assessments: number; questions: number; activities: { label: string; detail: string; icon: "users" | "book" | "file" | "layers" }[] };
+
+const emptyOverview: OverviewData = { students: 0, teachers: 0, grades: 0, reports: 0, enrollments: 0, subjectGrades: 0, assessments: 0, questions: 0, activities: [] };
+
+const setupSteps: { title: string; detail: string; icon: "calendar" | "users" | "book" | "file"; section: Section; resource: string }[] = [
+  { title: "Siapkan periode akademik", detail: "Tahun ajaran, semester, dan kelas", icon: "calendar" as const, section: "persiapan", resource: "academic-years" },
+  { title: "Lengkapi data santri dan guru", detail: "Data dasar dan penempatan kelas", icon: "users" as const, section: "data", resource: "students" },
+  { title: "Atur mata pelajaran", detail: "Susun mapel dan penugasan guru", icon: "book" as const, section: "persiapan", resource: "subjects" },
+  { title: "Tinjau nilai dan rapor", detail: "Nilai mapel, sikap, dan rapor", icon: "file" as const, section: "evaluasi", resource: "report-cards" },
 ];
 
-const setupSteps = [
-  { number: "01", title: "Siapkan periode akademik", description: "Tahun ajaran, semester, jenjang, dan kelas.", icon: "calendar" as const, href: "#persiapan" },
-  { number: "02", title: "Lengkapi data & penugasan", description: "Santri, guru, wali kelas, dan mata pelajaran.", icon: "users" as const, href: "#data" },
-  { number: "03", title: "Tinjau aturan rapor", description: "Konfirmasi rumus nilai dan format rapor.", icon: "file" as const, href: "#rapor" },
+const quickLinks: { label: string; detail: string; icon: "calendar" | "layers" | "users" | "book" | "file"; section: Section; resource: string }[] = [
+  { label: "Tahun ajaran", detail: "Periode akademik", icon: "calendar", section: "persiapan", resource: "academic-years" },
+  { label: "Semester", detail: "Periode belajar", icon: "calendar", section: "persiapan", resource: "semesters" },
+  { label: "Tingkatan", detail: "Jenjang pendidikan", icon: "layers", section: "persiapan", resource: "levels" },
+  { label: "Kelas", detail: "Tingkatan dan kelas", icon: "layers", section: "persiapan", resource: "grades" },
+  { label: "Santri", detail: "Data santri", icon: "users", section: "data", resource: "students" },
+  { label: "Guru", detail: "Data guru", icon: "users", section: "data", resource: "teachers" },
+  { label: "Penempatan", detail: "Santri per kelas", icon: "layers", section: "data", resource: "enrollments" },
+  { label: "Mata pelajaran", detail: "Mapel dan kitab", icon: "book", section: "persiapan", resource: "subjects" },
+  { label: "Mapel per kelas", detail: "Tawarkan mata pelajaran", icon: "book", section: "persiapan", resource: "subject-offerings" },
+  { label: "Penugasan guru", detail: "Guru dan mapel", icon: "book", section: "data", resource: "teacher-assignments" },
+  { label: "Wali kelas", detail: "Guru per kelas", icon: "users", section: "data", resource: "homeroom-assignments" },
+  { label: "Bank soal", detail: "Soal ujian", icon: "file", section: "evaluasi", resource: "questions" },
+  { label: "Nilai mapel", detail: "Nilai mata pelajaran", icon: "book", section: "evaluasi", resource: "subject-grades" },
+  { label: "Nilai lain", detail: "Capaian selain mapel", icon: "book", section: "evaluasi", resource: "student-assessments" },
+  { label: "Sikap & kehadiran", detail: "Catatan wali kelas", icon: "users", section: "evaluasi", resource: "homeroom-records" },
+  { label: "Rapor", detail: "Pratinjau dan ekspor", icon: "file", section: "evaluasi", resource: "report-cards" },
 ];
 
+const activityTargets: Record<string, { section: Section; resource: string }> = {
+  "Penempatan santri": { section: "data", resource: "enrollments" },
+  "Penugasan guru": { section: "data", resource: "teacher-assignments" },
+  "Input nilai": { section: "evaluasi", resource: "subject-grades" },
+  "Penilaian lain": { section: "evaluasi", resource: "student-assessments" },
+  "Bank soal": { section: "evaluasi", resource: "questions" },
+  Rapor: { section: "evaluasi", resource: "report-cards" },
+};
 
-export function RingkasanMenu() {
-  return <>
-<section className="page-heading">
-            <div>
-              <div className="eyebrow"><span className="eyebrow-dot" /> RUANG KERJA AKADEMIK</div>
-              <h1>Assalamu’alaikum <span className="wave">👋</span></h1>
-              <p>Ringkasan persiapan SIMADIN. Data akan muncul setelah periode dan master akademik disiapkan.</p>
-            </div>
-            <a className="outline-action" href="#persiapan"><Icon name="layers" size={16} /> Lihat tahap awal</a>
-          </section>
+export function RingkasanMenu({ userName, activeAcademicYear, onNavigate }: { userName: string; activeAcademicYear?: AcademicYear; onNavigate: (section: Section, resource?: string) => void }) {
+  const [overview, setOverview] = useState<OverviewData>(emptyOverview);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
-          <section className="summary-grid" aria-label="Status persiapan">
-            {summary.map((item) => (
-              <article className="summary-card" key={item.label}>
-                <div className={`summary-icon ${item.tone}`}><Icon name={item.icon} size={19} /></div>
-                <div className="summary-label">{item.label}</div>
-                <div className="summary-value">{item.value}</div>
-                <div className="summary-note"><span />{item.note}</div>
-              </article>
-            ))}
-          </section>
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError("");
+    const fetchPage = async (path: string): Promise<Page> => {
+      const response = await apiFetch(path);
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message || "Ringkasan gagal dimuat.");
+      return { data: Array.isArray(body.data) ? body.data as Row[] : [], total: Number(body.total ?? body.data?.length ?? 0) };
+    };
+    const params = activeAcademicYear ? `?academic_year_id=${activeAcademicYear.id}&per_page=5` : "?per_page=5";
+    const activeSemesterId = activeAcademicYear?.semesters?.find((semester) => semester.is_active)?.id;
+    const reportParams = activeSemesterId ? `?semester_id=${activeSemesterId}&per_page=5` : "?per_page=5";
+    void Promise.all([
+      fetchPage("/students?per_page=5"),
+      fetchPage("/teachers?status=active&per_page=5"),
+      fetchPage("/grades?per_page=100"),
+      fetchPage(`/report-cards${reportParams}`),
+      fetchPage(`/enrollments${params}`),
+      fetchPage("/subject-grades?per_page=5"),
+      fetchPage("/student-assessments?per_page=5"),
+      fetchPage("/questions?per_page=5"),
+      fetchPage("/teacher-assignments?per_page=5"),
+    ]).then(([students, teachers, grades, reports, enrollments, subjectGrades, assessments, questions, assignments]) => {
+      if (!active) return;
+      const activities: OverviewData["activities"] = [];
+      const latestEnrollment = enrollments.data[0];
+      if (latestEnrollment) {
+        const student = latestEnrollment.student as Record<string, unknown> | undefined;
+        const classroom = latestEnrollment.classroom as Record<string, unknown> | undefined;
+        const grade = classroom?.grade as Record<string, unknown> | undefined;
+        activities.push({ label: "Penempatan santri", detail: `${String(student?.name ?? "Santri")} · ${String(grade?.name ?? "Kelas")}`, icon: "users" });
+      }
+      const latestAssignment = assignments.data[0];
+      if (latestAssignment) {
+        const subject = latestAssignment.subject as Record<string, unknown> | undefined;
+        const teacher = latestAssignment.teacher as Record<string, unknown> | undefined;
+        activities.push({ label: "Penugasan guru", detail: `${String(subject?.name ?? "Mapel")} · ${String(teacher?.name ?? "Guru")}`, icon: "book" });
+      }
+      const latestSubjectGrade = subjectGrades.data[0];
+      if (latestSubjectGrade) {
+        const enrollment = latestSubjectGrade.enrollment as Record<string, unknown> | undefined;
+        const student = enrollment?.student as Record<string, unknown> | undefined;
+        const assignment = latestSubjectGrade.assignment as Record<string, unknown> | undefined;
+        const subject = assignment?.subject as Record<string, unknown> | undefined;
+        activities.push({ label: "Input nilai", detail: `${String(student?.name ?? "Santri")} · ${String(subject?.name ?? "Mapel")}`, icon: "book" });
+      }
+      const latestAssessment = assessments.data[0];
+      if (latestAssessment) {
+        const enrollment = latestAssessment.enrollment as Record<string, unknown> | undefined;
+        const student = enrollment?.student as Record<string, unknown> | undefined;
+        activities.push({ label: "Penilaian lain", detail: `${String(student?.name ?? "Santri")} · ${String(latestAssessment.name ?? "Capaian")}`, icon: "users" });
+      }
+      const latestQuestion = questions.data[0];
+      if (latestQuestion) {
+        const subject = latestQuestion.subject as Record<string, unknown> | undefined;
+        activities.push({ label: "Bank soal", detail: `${String(subject?.name ?? "Mapel")} · ${String(latestQuestion.topic ?? "Soal tersimpan")}`, icon: "file" });
+      }
+      if (reports.data[0]) {
+        const report = reports.data[0];
+        const classroom = report.classroom as Record<string, unknown> | undefined;
+        const grade = classroom?.grade as Record<string, unknown> | undefined;
+        activities.push({ label: "Rapor", detail: `${String(grade?.name ?? "Kelas")} · ${String(report.status ?? "Draft")}`, icon: "layers" });
+      }
+      setOverview({ students: students.total, teachers: teachers.total, grades: grades.total, reports: reports.total, enrollments: enrollments.total, subjectGrades: subjectGrades.total, assessments: assessments.total, questions: questions.total, activities });
+      setLoadError("");
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setLoadError(cause instanceof Error ? cause.message : "Ringkasan gagal dimuat.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [activeAcademicYear?.id]);
 
-          <section className="welcome-banner" id="persiapan">
-            <div className="banner-copy">
-              <div className="banner-kicker"><span><Icon name="check" size={13} /></span> LANGKAH BERIKUTNYA</div>
-              <h2>Mulai dari fondasi<br /><em>akademik yang rapi.</em></h2>
-              <p>Siapkan struktur periode, kelas, dan penugasan sebelum guru mulai mengisi nilai.</p>
-              <a href="#data" className="banner-action">Lihat alur persiapan <Icon name="arrow" size={15} /></a>
-            </div>
-            <div className="banner-art" aria-hidden="true">
-              <div className="art-ring ring-one" /><div className="art-ring ring-two" />
-              <div className="art-card art-card-back"><span /><span /><span /></div>
-              <div className="art-card art-card-front"><div className="art-card-icon"><Icon name="book" size={22} /></div><i /><i /><i /></div>
-              <div className="art-sparkle">✳</div>
-            </div>
-          </section>
+  const cards = [
+    { icon: "users" as const, label: "Total santri", value: overview.students, detail: "Data santri terdaftar", section: "data" as const, resource: "students" },
+    { icon: "book" as const, label: "Guru aktif", value: overview.teachers, detail: "Guru berstatus aktif", section: "data" as const, resource: "teachers" },
+    { icon: "layers" as const, label: "Kelas", value: overview.grades, detail: "Kelas yang tersedia", section: "persiapan" as const, resource: "grades" },
+    { icon: "file" as const, label: "Rapor", value: overview.reports, detail: "Rapor tersimpan", section: "evaluasi" as const, resource: "report-cards" },
+  ];
+  return <div className="overview-page">
+    <section className="page-heading overview-heading">
+      <div>
+        <div className="eyebrow"><span className="eyebrow-dot" /> RINGKASAN AKADEMIK</div>
+        <h1>Assalamu’alaikum, {userName}</h1>
+        <p>Ringkasan kondisi akademik dan pekerjaan yang perlu disiapkan.</p>
+      </div>
+      <button className="overview-primary" type="button" onClick={() => onNavigate("persiapan", "academic-years")}>
+        <Icon name="layers" size={16} /> Persiapan akademik
+      </button>
+    </section>
 
-          <div className="dashboard-columns">
-            <section className="panel setup-panel" id="data">
-              <div className="panel-heading">
-                <div><h2>Persiapan sistem</h2><p>Urutan kerja awal untuk menyiapkan ruang akademik.</p></div>
-                <span className="panel-badge">TAHAP MVP</span>
-              </div>
-              <div className="setup-list">
-                {setupSteps.map((step) => (
-                  <a className="setup-row" href={step.href} key={step.number}>
-                    <span className="step-number">{step.number}</span>
-                    <span className="step-icon"><Icon name={step.icon} size={18} /></span>
-                    <span className="step-copy"><strong>{step.title}</strong><small>{step.description}</small></span>
-                    <span className="step-arrow"><Icon name="chevron" size={17} /></span>
-                  </a>
-                ))}
-              </div>
-            </section>
+    <section className="overview-kpis" aria-label="Ringkasan data akademik">
+      {cards.map((card) => <button className="overview-kpi" key={card.label} type="button" onClick={() => onNavigate(card.section, card.resource)}>
+        <span className="overview-kpi-top">
+          <span className="overview-kpi-icon"><Icon name={card.icon} size={18} /></span>
+          <span className="overview-kpi-arrow"><Icon name="arrow" size={15} /></span>
+        </span>
+        <span className="overview-kpi-label">{card.label}</span>
+        <strong className="overview-kpi-value">{loading ? "…" : card.value.toLocaleString("id-ID")}</strong>
+        <span className="overview-kpi-detail"><i />{card.detail}</span>
+      </button>)}
+    </section>
+    {loadError && <div className="overview-load-error" role="alert">{loadError}</div>}
 
-            <section className="panel status-panel" id="monitoring">
-              <div className="panel-heading">
-                <div><h2>Status ruang kerja</h2><p>Kondisi prototipe saat ini.</p></div>
-                <span className="status-live"><i /> AWAL</span>
-              </div>
-              <div className="status-empty">
-                <div className="empty-icon"><Icon name="clock" size={20} /></div>
-                <strong>Belum ada aktivitas akademik</strong>
-                <p>Monitoring akan terisi setelah periode dibuka dan penugasan dibuat.</p>
-              </div>
-              <div className="status-footer"><span>Konfigurasi rapor</span><a href="#rapor">Perlu ditinjau <Icon name="chevron" size={14} /></a></div>
-            </section>
-          </div>
+    <section className="overview-main-grid">
+      <article className="overview-panel overview-activity-panel">
+        <div className="overview-panel-heading">
+          <div><h2>Aktivitas akademik</h2><p>Ringkasan perubahan dan pekerjaan terbaru.</p></div>
+          <span className="overview-period"><Icon name="calendar" size={14} /> {activeAcademicYear?.name ?? "Tahun ajaran belum dipilih"}</span>
+        </div>
+        {overview.activities.length > 0 ? <div className="overview-activity-list">{overview.activities.map((activity) => { const target = activityTargets[activity.label]; return <button type="button" className="overview-activity" key={activity.label} onClick={() => target && onNavigate(target.section, target.resource)}><span className="overview-task-icon"><Icon name={activity.icon} size={16} /></span><span><strong>{activity.label}</strong><small>{activity.detail}</small></span><Icon name="chevron" size={14} /></button>; })}</div> : <div className="overview-empty-chart"><div className="overview-chart-mark"><Icon name="chart" size={22} /></div><strong>{loading ? "Memuat aktivitas…" : "Belum ada aktivitas akademik"}</strong><p>Aktivitas terbaru dari penempatan, penugasan, bank soal, dan rapor akan tampil di sini.</p></div>}
+      </article>
 
-          <section className="note-strip" id="rapor">
-            <span className="note-icon"><Icon name="shield" size={17} /></span>
-            <div id="catatan"><strong>Aturan akademik menunggu konfirmasi yayasan</strong><p>Rumus nilai, predikat, KKM, peringkat, dan format rapor belum diisi sebagai keputusan sistem.</p></div>
-            <span className="note-tag">BELUM DIKONFIGURASI</span>
-          </section>
+      <article className="overview-panel overview-tasks-panel">
+        <div className="overview-panel-heading">
+          <div><h2>Persiapan sistem</h2><p>Langkah awal sebelum pengisian nilai.</p></div>
+          <span className="overview-count">LANGKAH AWAL</span>
+        </div>
+        <div className="overview-task-list">
+          {setupSteps.map((step, index) => <button className="overview-task" key={step.title} type="button" onClick={() => onNavigate(step.section, step.resource)}>
+            <span className="overview-task-icon"><Icon name={step.icon} size={16} /></span>
+            <span className="overview-task-copy"><strong>{step.title}</strong><small>{step.detail}</small></span>
+            <span className="overview-task-arrow"><Icon name="chevron" size={15} /></span>
+            <span className="overview-task-index">0{index + 1}</span>
+          </button>)}
+        </div>
+      </article>
+    </section>
 
-          <section className="exam-menu-panel" id="soal-ujian">
-            <span className="exam-menu-icon"><Icon name="book" size={19} /></span>
-            <div className="exam-menu-copy">
-              <span className="exam-menu-kicker">MODUL UJIAN</span>
-              <h2>Buat soal ujian</h2>
-              <p>Menu bank soal dan penyusunan paket ujian masuk tahap pengembangan berikutnya.</p>
-            </div>
-            <span className="exam-menu-status"><Icon name="clock" size={13} /> Tahap berikutnya</span>
-          </section>
+    <section className="overview-lower-grid">
+      <article className="overview-panel overview-period-panel">
+        <div className="overview-panel-heading">
+          <div><h2>Periode akademik</h2><p>Tahun ajaran dan semester yang sedang digunakan.</p></div>
+          <button className="overview-text-action" type="button" onClick={() => onNavigate("persiapan", "academic-years")}>Kelola periode <Icon name="arrow" size={14} /></button>
+        </div>
+        <div className="overview-period-empty"><span className="overview-period-icon"><Icon name="calendar" size={18} /></span><div><strong>{activeAcademicYear?.name ?? "Belum ada tahun ajaran"}</strong><small>{activeAcademicYear?.semesters?.find((semester) => semester.is_active)?.name ?? (activeAcademicYear ? `${activeAcademicYear.semesters?.length ?? 0} semester tersedia` : "Buat tahun ajaran dan semester untuk memulai.")}</small></div></div>
+      </article>
 
-          <footer className="simadin-footer"><span>SIMADIN <i>·</i> Prototipe pengembangan</span><span>Dirancang untuk HP, tablet, dan desktop</span></footer>
-          
-  </>;
+      <article className="overview-panel overview-notice-panel">
+        <div className="overview-panel-heading">
+          <div><h2>Data akademik</h2><p>Data yang sudah terhubung ke ruang kerja.</p></div>
+          <span className="overview-note-icon"><Icon name="shield" size={17} /></span>
+        </div>
+        <div className="overview-notice">
+          <strong>{overview.enrollments.toLocaleString("id-ID")} penempatan santri</strong>
+          <p>{overview.questions.toLocaleString("id-ID")} soal, {overview.subjectGrades.toLocaleString("id-ID")} nilai mapel, dan {overview.assessments.toLocaleString("id-ID")} penilaian selain mapel.</p>
+          <button className="overview-text-action" type="button" onClick={() => onNavigate("evaluasi", "subject-grades")}>Buka input nilai <Icon name="arrow" size={14} /></button>
+        </div>
+      </article>
+    </section>
+
+    <section className="overview-quick-panel overview-panel">
+      <div className="overview-panel-heading"><div><h2>Akses cepat</h2><p>Buka modul akademik langsung dari Ringkasan.</p></div><span className="overview-count">{quickLinks.length} MODUL</span></div>
+      <div className="overview-quick-links">{quickLinks.map((link) => <button type="button" className="overview-quick-link" key={link.resource} onClick={() => onNavigate(link.section, link.resource)}><span className="overview-task-icon"><Icon name={link.icon} size={15} /></span><span><strong>{link.label}</strong><small>{link.detail}</small></span><Icon name="chevron" size={14} /></button>)}</div>
+    </section>
+
+    <footer className="overview-footer"><span>SIMADIN <i>·</i> Ruang kerja akademik</span><span>Dirancang untuk HP, tablet, dan desktop</span></footer>
+  </div>;
 }
