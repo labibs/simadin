@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "../../api-client";
-import { Icon } from "../../icon";
+import { Icon } from "../../icon-component";
 
 type Section = "persiapan" | "data" | "evaluasi";
 type AcademicYear = { id: number; name: string; semesters?: { id: number; name: string; is_active: boolean }[] };

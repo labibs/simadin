@@ -1,15 +1,15 @@
-"use client";
+﻿"use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import { apiBaseUrl, apiFetch } from "./api-client";
-import { Icon } from "./icon";
+import { Icon } from "./icon-component";
 import { exportQuestions, exportReports, questionPreviewDocument, reportPreviewDocument, type ExportReport } from "./document-export";
 
 type Field = {
   key: string;
   label: string;
-  kind?: "text" | "number" | "date" | "email" | "password" | "boolean" | "textarea" | "select" | "multiselect";
+  kind?: "text" | "number" | "date" | "email" | "password" | "boolean" | "textarea" | "select";
   required?: boolean;
   lookup?: { resource: string; labelPaths: string[] };
   options?: { value: string; label: string }[];
@@ -59,11 +59,11 @@ const resources: Record<string, Resource[]> = {
     { key: "questions", label: "Bank soal", fields: [{ key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name"] } }, { key: "type", label: "Jenis soal", kind: "select", required: true, options: [{ value: "multiple_choice", label: "Pilihan ganda" }, { value: "short_answer", label: "Isian singkat" }, { value: "essay", label: "Uraian" }] }, { key: "content", label: "Isi soal", kind: "textarea", required: true }, { key: "grade_id", label: "Kelas/tingkat", kind: "select", lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "topic", label: "Topik" }] },
   ],
   pengaturan: [
-    { key: "users", label: "Akun pengguna dan peran", fields: [{ key: "name", label: "Nama pengguna", required: true }, { key: "email", label: "Email", kind: "email", required: true }, { key: "roles", label: "Peran akses", kind: "multiselect", required: true, options: [{ value: "admin_yayasan", label: "Admin yayasan" }, { value: "guru_mapel", label: "Guru mata pelajaran" }, { value: "wali_kelas", label: "Wali kelas" }] }, { key: "is_active", label: "Akun aktif", kind: "boolean" }, { key: "password", label: "Kata sandi (kosongkan saat tidak ingin mengubah)", kind: "password" }] },
+    { key: "users", label: "Akun pengguna dan peran", fields: [{ key: "name", label: "Nama pengguna", required: true }, { key: "email", label: "Email guru untuk menghubungkan penugasan", kind: "email", required: true }, { key: "role_admin", label: "Admin yayasan", kind: "boolean" }, { key: "role_teacher", label: "Guru mata pelajaran", kind: "boolean" }, { key: "role_homeroom", label: "Wali kelas", kind: "boolean" }, { key: "is_active", label: "Akun aktif", kind: "boolean" }, { key: "password", label: "Kata sandi (kosongkan saat tidak ingin mengubah)", kind: "password" }] },
   ],
 };
 
-const emptyValue = (field: Field) => field.kind === "boolean" ? false : field.kind === "multiselect" ? [] : "";
+const emptyValue = (field: Field) => field.kind === "boolean" ? false : "";
 
 function dateValueToInput(value: unknown): string {
   if (!value) return "";
@@ -154,7 +154,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
           .map((path) => lookupValue(row, path))
           .filter((value) => value !== undefined && value !== null && String(value).trim() !== "")
           .map(String)
-          .join(" · ");
+          .join(" Â· ");
         const classroomId = lookupValue(row, "classroom_id") ?? lookupValue(row, "classroom.id");
         const gradeId = lookupValue(row, "grade_id") ?? lookupValue(row, "classroom.grade_id");
         const academicYearId = lookupValue(row, "academic_year_id") ?? lookupValue(row, "classroom.academic_year_id") ?? lookupValue(row, "semester.academic_year_id");
@@ -213,7 +213,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         const student = enrollment.student as Record<string, unknown> | undefined;
         if (!student) continue;
         const id = String(student.id);
-        byStudent.set(id, { value: id, label: [student.student_number, student.name].filter(Boolean).join(" · ") });
+        byStudent.set(id, { value: id, label: [student.student_number, student.name].filter(Boolean).join(" Â· ") });
         const ids = classIds.get(id) ?? new Set<number>();
         ids.add(Number((enrollment.classroom as Record<string, unknown> | undefined)?.grade_id));
         classIds.set(id, ids);
@@ -282,6 +282,9 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       setQuestionChoices([]);
     }
     setForm(Object.fromEntries(resource.fields.map((field) => {
+      const assignedRoles = Array.isArray(row?.roles) ? row.roles as string[] : [];
+      const roleForField: Record<string, string> = { role_admin: "admin_yayasan", role_teacher: "guru_mapel", role_homeroom: "wali_kelas" };
+      if (resource.key === "users" && roleForField[field.key]) return [field.key, assignedRoles.includes(roleForField[field.key])];
       const value = row?.[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined) ?? (resource.key === "questions" && field.key === "subject_id" ? questionSubjectFilter : emptyValue(field));
       return [field.key, field.kind === "date" ? dateValueToInput(value) : field.kind === "textarea" && value !== "" && typeof value !== "string" ? JSON.stringify(value, null, 2) : value];
     })));
@@ -304,7 +307,6 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     try {
       const payload = Object.fromEntries(resource.fields.map((field) => {
         const value = form[field.key];
-        if (field.kind === "multiselect") return [field.key, Array.isArray(value) ? value : []];
         if (field.kind === "number" || (field.kind === "select" && field.lookup)) return [field.key, value === "" ? null : Number(value)];
         if (field.kind === "textarea" && ["personality_assessments", "attendance_summary", "options"].includes(field.key) && typeof value === "string" && value.trim()) {
           try {
@@ -315,7 +317,18 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         }
         return [field.key, value === "" ? null : value];
       }));
-      if (resource.key === "users" && !String(payload.password ?? "").trim()) delete payload.password;
+      if (resource.key === "users") {
+        payload.roles = [
+          payload.role_admin ? "admin_yayasan" : null,
+          payload.role_teacher ? "guru_mapel" : null,
+          payload.role_homeroom ? "wali_kelas" : null,
+        ].filter(Boolean);
+        delete payload.role_admin;
+        delete payload.role_teacher;
+        delete payload.role_homeroom;
+        if (!String(payload.password ?? "").trim()) delete payload.password;
+        if ((payload.roles as unknown[]).length === 0) throw new Error("Pilih minimal satu peran untuk akun ini.");
+      }
       if (resource.key === "questions") {
         const isMultipleChoice = form.type === "multiple_choice";
         const choices = isMultipleChoice
@@ -461,11 +474,13 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         if (!response.ok) throw new Error(body.message || "Data rapor gagal dimuat.");
         return Array.isArray(body.data) ? body.data as Row[] : [];
       };
-      const [enrollments, assignments, homeroomRecords] = await Promise.all([
+      const [enrollments, assignments, homeroomRecords, homeroomAssignments] = await Promise.all([
         fetchData(`/enrollments?grade_id=${gradeId}&academic_year_id=${academicYearId}&per_page=100`),
         fetchData(`/teacher-assignments?grade_id=${gradeId}&semester_id=${semesterId}&per_page=100`),
         fetchData(`/homeroom-records?semester_id=${semesterId}&per_page=100`),
+        fetchData(`/homeroom-assignments?classroom_id=${Number(row.classroom_id)}&semester_id=${semesterId}&per_page=100`),
       ]);
+      const homeroomTeacher = homeroomAssignments[0]?.teacher as Record<string, unknown> | undefined;
       const grades = (await Promise.all(assignments.map((assignment) => fetchData(`/subject-grades?teacher_assignment_id=${assignment.id}&per_page=100`)))).flat();
       const activeEnrollments = enrollments.filter((enrollment) => enrollment.status === "active");
       if (activeEnrollments.length === 0) throw new Error("Tidak ada penempatan santri aktif untuk kelas dan semester ini.");
@@ -501,7 +516,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         const description = (value: unknown) => {
           if (value && typeof value === "object") {
             const item = value as Record<string, unknown>;
-            return [item.rating, item.description].filter(Boolean).join(" — ");
+            return [item.rating, item.description].filter(Boolean).join(" â€” ");
           }
           return String(value ?? "");
         };
@@ -536,7 +551,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       const reports = reportSource.map((report, index) => {
         const rank = averages[index] === null ? reportSource.length : averages.filter((average) => average !== null && average > (averages[index] ?? -1)).length + 1;
         const scores = report.subjects.map((subject) => subject.score).filter((score): score is number => score !== null);
-        return { name: String(report.student?.name ?? ""), studentNumber: String(report.student?.student_number ?? ""), classroom: [level?.name, grade?.name].filter(Boolean).join(" / "), semester: String(semester.name ?? ""), year: String(academicYear?.name ?? ""), subjects: report.subjects, attitudes: report.attitudes, personality: report.personality, attendance: report.attendance, notes: report.notes, total: scores.reduce((sum, score) => sum + score, 0), average: averages[index], rank: rank || 0, totalStudents: reportSource.length };
+        return { name: String(report.student?.name ?? ""), studentNumber: String(report.student?.student_number ?? ""), classroom: [level?.name, grade?.name].filter(Boolean).join(" / "), semester: String(semester.name ?? ""), year: String(academicYear?.name ?? ""), homeroomTeacherName: String(homeroomTeacher?.name ?? ""), subjects: report.subjects, attitudes: report.attitudes, personality: report.personality, attendance: report.attendance, notes: report.notes, total: scores.reduce((sum, score) => sum + score, 0), average: averages[index], rank: rank || 0, totalStudents: reportSource.length };
       });
       const selectedReports = reportStudentFilter ? reports.filter((_, index) => Number(reportSource[index].enrollment.student_id) === Number(reportStudentFilter)) : reports;
       if (selectedReports.length === 0) throw new Error("Santri yang dipilih tidak memiliki penempatan aktif pada kelas ini.");
@@ -604,13 +619,11 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       const dateOnly = dateValueToInput(value);
       if (dateOnly) return dateOnly.split("-").reverse().join("-");
     }
-    if (field.key === "is_default") return value ? "Default" : "—";
+    if (field.key === "is_default") return value ? "Default" : "â€”";
     if (field.kind === "boolean") return value ? "Aktif" : "Tidak aktif";
-    if (field.kind === "multiselect") return Array.isArray(value) ? value.map((role) => field.options?.find((option) => option.value === String(role))?.label ?? String(role)).join(", ") : "-";
-    if (field.kind === "multiselect") return Array.isArray(value) ? value.map((role) => field.options?.find((option) => option.value === String(role))?.label ?? String(role)).join(", ") : "â€”";
     const options = field.lookup ? lookupOptions[field.key] : field.options;
-    if (options) return options.find((option) => option.value === String(value))?.label ?? "—";
-    return String(value ?? "—");
+    if (options) return options.find((option) => option.value === String(value))?.label ?? "â€”";
+    return String(value ?? "â€”");
   };
   const displayRowValue = (row: Row, field: Field): string => displayValue(field, row[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined));
   const exportRowsCsv = (sourceRows: Row[]) => {
@@ -628,7 +641,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
   const toggleSelectedRow = (id: number) => setSelectedIds((current) => current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id]);
   const selectAllRows = () => setSelectedIds((current) => orderedRows.length > 0 && orderedRows.every((row) => current.includes(row.id)) ? [] : orderedRows.map((row) => row.id));
   const selectOptions = (field: Field): SelectOption[] => {
-    const options = field.lookup ? lookupOptions[field.key] ?? [] : field.options ?? [];
+    const options: SelectOption[] = field.lookup ? lookupOptions[field.key] ?? [] : (field.options ?? []).map((option) => ({ ...option }));
     if (resource.key === "subject-grades" && field.key === "student_enrollment_id") {
       const assignment = lookupOptions.teacher_assignment_id?.find((option) => option.value === String(form.teacher_assignment_id ?? ""));
       if (!assignment) return [];
@@ -664,14 +677,14 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       </div>
       {error && !formOpen && <div className="crud-message is-error" role="alert">{error}</div>}
       {notice && <div className="crud-message is-success" role="status">{notice}</div>}
-      {busy && rows.length === 0 ? <p className="crud-empty">Memuat data…</p> : orderedRows.length === 0 ? <div className="crud-empty"><strong>{rows.length ? "Tidak ada rapor yang sesuai filter." : `Belum ada ${resource.label.toLowerCase()}.`}</strong><span>{rows.length ? "Ubah filter tingkatan, kelas, atau santri." : "Tambahkan data pertama untuk memulai."}</span></div> : <>
-        {selectedIds.length > 0 && <div className="crud-selection-bar"><span>{selectedIds.length} item dipilih</span>{selectedIds.length === 1 && <button type="button" aria-label="Ubah data terpilih" title="Ubah" onClick={() => { const row = orderedRows.find((item) => item.id === selectedIds[0]); if (row) openForm(row); }}><Icon name="edit" size={16} /></button>}<button type="button" aria-label="Ekspor pilihan" title="Ekspor pilihan" onClick={() => exportRowsCsv(orderedRows.filter((row) => selectedIds.includes(row.id)))}><Icon name="download" size={16} /></button><button type="button" className="danger" aria-label="Hapus pilihan" title="Hapus pilihan" disabled={busy} onClick={() => void removeSelected()}><Icon name="trash" size={16} /></button><button type="button" className="crud-selection-clear" aria-label="Bersihkan pilihan" title="Bersihkan pilihan" onClick={() => setSelectedIds([])}><Icon name="close" size={16} /></button></div>}
+      {busy && rows.length === 0 ? <p className="crud-empty">Memuat dataâ€¦</p> : orderedRows.length === 0 ? <div className="crud-empty"><strong>{rows.length ? "Tidak ada rapor yang sesuai filter." : `Belum ada ${resource.label.toLowerCase()}.`}</strong><span>{rows.length ? "Ubah filter tingkatan, kelas, atau santri." : "Tambahkan data pertama untuk memulai."}</span></div> : <>
+        {selectedIds.length > 0 && <div className="crud-selection-bar"><span>{selectedIds.length} item dipilih</span>{canWrite && selectedIds.length === 1 && <button type="button" aria-label="Ubah data terpilih" title="Ubah" onClick={() => { const row = orderedRows.find((item) => item.id === selectedIds[0]); if (row) openForm(row); }}><Icon name="edit" size={16} /></button>}<button type="button" aria-label="Ekspor pilihan" title="Ekspor pilihan" onClick={() => exportRowsCsv(orderedRows.filter((row) => selectedIds.includes(row.id)))}><Icon name="download" size={16} /></button>{canWrite && <button type="button" className="danger" aria-label="Hapus pilihan" title="Hapus pilihan" disabled={busy} onClick={() => void removeSelected()}><Icon name="trash" size={16} /></button>}<button type="button" className="crud-selection-clear" aria-label="Bersihkan pilihan" title="Bersihkan pilihan" onClick={() => setSelectedIds([])}><Icon name="close" size={16} /></button></div>}
         <div className="crud-table-wrap"><table className="crud-table"><thead><tr><th className="crud-check-cell"><input aria-label="Pilih semua baris" type="checkbox" checked={orderedRows.length > 0 && selectedIds.length === orderedRows.length} onChange={selectAllRows} /></th><th>Nama <span>Detail</span></th>{visibleTableFields.map((field) => <th key={field.key}>{field.label}</th>)}<th aria-label="Aksi" /></tr></thead><tbody>{orderedRows.map((row, index) => { const subjectName = String((row.subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel"); const previousSubjectName = index > 0 ? String((orderedRows[index - 1].subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel") : ""; return <Fragment key={row.id}>{resource.key === "questions" && subjectName !== previousSubjectName && <tr className="crud-group-row"><th colSpan={visibleTableFields.length + 3}>{subjectName}</th></tr>}<tr className={selectedIds.includes(row.id) ? "is-selected" : ""}><td className="crud-check-cell"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /></td><td className="crud-identity-cell"><strong>{displayRowValue(row, primaryField)}</strong>{identityDetailField && <small>{displayRowValue(row, identityDetailField)}</small>}</td>{visibleTableFields.map((field) => <td key={field.key} className={field.kind === "number" ? "is-number" : ""}>{displayRowValue(row, field)}</td>)}<td><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></td></tr></Fragment>; })}</tbody></table></div>
-        <div className="crud-mobile-list">{orderedRows.map((row) => <article className={`crud-mobile-card${selectedIds.includes(row.id) ? " is-selected" : ""}`} key={row.id}><div className="crud-mobile-card-head"><label className="crud-mobile-select"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /><strong>{displayRowValue(row, primaryField) || `Data #${row.id}`}</strong></label><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}<button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></div></div><div className="crud-mobile-details">{detailFields.map((field) => <div key={field.key}><span>{field.label}</span><strong>{displayRowValue(row, field)}</strong></div>)}</div></article>)}</div>      </>}
+        <div className="crud-mobile-list">{orderedRows.map((row) => <article className={`crud-mobile-card${selectedIds.includes(row.id) ? " is-selected" : ""}`} key={row.id}><div className="crud-mobile-card-head"><label className="crud-mobile-select"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /><strong>{displayRowValue(row, primaryField) || `Data #${row.id}`}</strong></label><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></div><div className="crud-mobile-details">{detailFields.map((field) => <div key={field.key}><span>{field.label}</span><strong>{displayRowValue(row, field)}</strong></div>)}</div></article>)}</div>      </>}
     </div>
-    {preview && <div className="crud-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}><section className="crud-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="crud-preview-title"><header className="crud-preview-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> PRATINJAU DOKUMEN</span><h2 id="crud-preview-title">{preview.kind === "questions" ? "Pratinjau bank soal" : "Pratinjau rapor"}</h2><p>Periksa susunan dokumen sebelum mengunduh atau mencetak.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup pratinjau" onClick={() => setPreview(null)}>×</button></header><div className="crud-preview-actions"><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "word") : exportReports(preview.reports, "word")}>Word</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "excel") : exportReports(preview.reports, "excel")}>Excel</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "pdf") : exportReports(preview.reports, "pdf")}>PDF</button></div><iframe className="crud-preview-frame" title="Pratinjau dokumen" srcDoc={preview.document} /></section></div>}
-    {formOpen && <div className="crud-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="crud-modal" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title"><form onSubmit={save}><div className="crud-form-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> FORMULIR AKADEMIK</span><h2 id="crud-modal-title">{editing ? "Ubah data" : `Tambah ${resource.label}`}</h2><p>Lengkapi informasi {resource.label.toLowerCase()} di bawah ini.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup formulir" onClick={closeForm}>×</button></div>{error && <div className="crud-message is-error" role="alert">{error}</div>}<div className="crud-fields">{resource.fields.map((field) => <label key={field.key} className={field.kind === "boolean" ? "crud-checkbox" : ""}>{field.kind === "boolean" ? <><input type="checkbox" checked={Boolean(form[field.key])} onChange={(event) => setForm({ ...form, [field.key]: event.target.checked })} />{field.label}</> : <>{field.label}{field.kind === "textarea" ? <textarea dir="auto" required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} /> : field.kind === "select" ? <select required={field.required} disabled={(resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id) || (["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id)} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value, ...(resource.key === "subject-grades" && field.key === "teacher_assignment_id" ? { student_enrollment_id: "" } : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "student_enrollment_id" ? { semester_id: "" } : {}) })}><option value="">{resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id ? "Pilih mapel/penugasan dulu" : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id ? "Pilih santri dulu" : `Pilih ${field.label.toLowerCase()}`}</option>{selectOptions(field).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input type={field.kind ?? "text"} required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} />}</>}</label>)}{resource.key === "questions" && <>
-        {form.type === "multiple_choice" && <fieldset className="question-choice-editor"><legend>Pilihan jawaban</legend><p>Tulis pilihan dalam teks biasa. Huruf A–D diatur otomatis.</p>{questionChoices.map((choice, index) => <label key={choice.label}><span>{choice.label}</span><input dir="auto" value={choice.text} onChange={(event) => setQuestionChoices((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder={`Pilihan ${choice.label}`} /></label>)}</fieldset>}
+    {preview && <div className="crud-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}><section className="crud-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="crud-preview-title"><header className="crud-preview-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> PRATINJAU DOKUMEN</span><h2 id="crud-preview-title">{preview.kind === "questions" ? "Pratinjau bank soal" : "Pratinjau rapor"}</h2><p>Periksa susunan dokumen sebelum mengunduh atau mencetak.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup pratinjau" onClick={() => setPreview(null)}>Ã—</button></header><div className="crud-preview-actions"><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "word") : exportReports(preview.reports, "word")}>Word</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "excel") : exportReports(preview.reports, "excel")}>Excel</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "pdf") : exportReports(preview.reports, "pdf")}>PDF</button></div><iframe className="crud-preview-frame" title="Pratinjau dokumen" srcDoc={preview.document} /></section></div>}
+    {formOpen && <div className="crud-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="crud-modal" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title"><form onSubmit={save}><div className="crud-form-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> FORMULIR AKADEMIK</span><h2 id="crud-modal-title">{editing ? "Ubah data" : `Tambah ${resource.label}`}</h2><p>Lengkapi informasi {resource.label.toLowerCase()} di bawah ini.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup formulir" onClick={closeForm}>Ã—</button></div>{error && <div className="crud-message is-error" role="alert">{error}</div>}<div className="crud-fields">{resource.fields.map((field) => <label key={field.key} className={field.kind === "boolean" ? "crud-checkbox" : ""}>{field.kind === "boolean" ? <><input type="checkbox" checked={Boolean(form[field.key])} onChange={(event) => setForm({ ...form, [field.key]: event.target.checked })} />{field.label}</> : <>{field.label}{field.kind === "textarea" ? <textarea dir="auto" required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} /> : field.kind === "select" ? <select required={field.required} disabled={(resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id) || (["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id)} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value, ...(resource.key === "subject-grades" && field.key === "teacher_assignment_id" ? { student_enrollment_id: "" } : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "student_enrollment_id" ? { semester_id: "" } : {}) })}><option value="">{resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id ? "Pilih mapel/penugasan dulu" : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id ? "Pilih santri dulu" : `Pilih ${field.label.toLowerCase()}`}</option>{selectOptions(field).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input type={field.kind ?? "text"} required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} />}</>}</label>)}{resource.key === "questions" && <>
+        {form.type === "multiple_choice" && <fieldset className="question-choice-editor"><legend>Pilihan jawaban</legend><p>Tulis pilihan dalam teks biasa. Huruf Aâ€“D diatur otomatis.</p>{questionChoices.map((choice, index) => <label key={choice.label}><span>{choice.label}</span><input dir="auto" value={choice.text} onChange={(event) => setQuestionChoices((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder={`Pilihan ${choice.label}`} /></label>)}</fieldset>}
         {form.type === "multiple_choice" ? <label>Kunci jawaban<select required value={String(form.answer_key ?? "")} onChange={(event) => setForm({ ...form, answer_key: event.target.value })}><option value="">Pilih jawaban benar</option>{questionChoices.filter((choice) => choice.text.trim()).map((choice) => <option key={choice.label} value={choice.label}>{choice.label}. {choice.text}</option>)}</select></label> : <label>Jawaban / pedoman jawaban<textarea dir="auto" value={String(form.answer_key ?? "")} onChange={(event) => setForm({ ...form, answer_key: event.target.value })} placeholder={form.type === "essay" ? "Isi pokok jawaban atau rubrik penilaian" : "Isi jawaban yang diharapkan"} /></label>}
       </>}{resource.key === "homeroom-records" && <div className="homeroom-form-fields">
         <section className="homeroom-section"><h3>A. Sikap</h3><div className="homeroom-evaluation-grid">
@@ -682,6 +695,6 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         </div></section>
         <section className="homeroom-section"><h3>C. Penilaian Kepribadian</h3><div className="homeroom-personality-grid">{Object.keys(homeroomForm.personality).map((key) => <label key={key}>{key}<select required value={homeroomForm.personality[key]} onChange={(event) => setHomeroomForm({ ...homeroomForm, personality: { ...homeroomForm.personality, [key]: event.target.value } })}><option value="">Pilih nilai</option>{["A", "B", "C", "D"].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>)}</div></section>
         <section className="homeroom-section"><h3>D. Kehadiran (hari)</h3><div className="homeroom-personality-grid"><label>Sakit<input type="number" min="0" step="1" required value={homeroomForm.sickDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, sickDays: event.target.value })} /></label><label>Izin<input type="number" min="0" step="1" required value={homeroomForm.leaveDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, leaveDays: event.target.value })} /></label><label>Tanpa keterangan<input type="number" min="0" step="1" required value={homeroomForm.unexplainedDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, unexplainedDays: event.target.value })} /></label></div></section>
-      </div>}</div><div className="crud-form-actions"><button className="crud-cancel" type="button" onClick={closeForm} disabled={busy}>Batal</button><button className="crud-primary" disabled={busy} type="submit">{busy ? "Menyimpan…" : editing ? "Simpan perubahan" : "Simpan data"}</button></div></form></section></div>}
+      </div>}</div><div className="crud-form-actions"><button className="crud-cancel" type="button" onClick={closeForm} disabled={busy}>Batal</button><button className="crud-primary" disabled={busy} type="submit">{busy ? "Menyimpanâ€¦" : editing ? "Simpan perubahan" : "Simpan data"}</button></div></form></section></div>}
   </section>;
 }

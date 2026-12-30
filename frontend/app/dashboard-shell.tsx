@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Icon } from "./icon";
+import { Icon } from "./icon-component";
 import { apiFetch } from "./api-client";
 import { AuthScreen } from "./auth-screen";
 import { AkademikMenu } from "./menus/akademik/menu";
@@ -63,7 +63,7 @@ export function DashboardShell() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !user.roles?.includes("admin_yayasan")) return;
     let active = true;
     const loadAcademicYears = async () => {
       try {
@@ -132,7 +132,7 @@ export function DashboardShell() {
     return firstItem?.resource ?? "";
   };
   const searchResults = searchQuery.trim()
-    ? navigation.filter((item) => item.label.toLocaleLowerCase("id").includes(searchQuery.trim().toLocaleLowerCase("id")))
+    ? visibleNavigation.filter((item) => item.label.toLocaleLowerCase("id").includes(searchQuery.trim().toLocaleLowerCase("id")))
     : [];
 
   return (
@@ -148,7 +148,7 @@ export function DashboardShell() {
         </div>
         <div className="sidebar-module-panel">
           <div className="module-panel-heading"><div><strong>SIMADIN</strong><small>Akademik Madrasah</small></div></div>
-          <label className="sidebar-year-picker"><span>Tahun ajaran</span><select aria-label="Pilih tahun ajaran default" value={selectedAcademicYearId} disabled={academicYears.length === 0 || savingAcademicYear} onChange={(event) => void setDefaultAcademicYear(event.target.value)}><option value="">{academicYears.length ? "Pilih tahun ajaran" : "Belum ada tahun ajaran"}</option>{academicYears.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_default ? " · Default" : ""}</option>)}</select>{academicYearError && <small role="alert">{academicYearError}</small>}</label>
+          {isAdmin && <label className="sidebar-year-picker"><span>Tahun ajaran</span><select aria-label="Pilih tahun ajaran default" value={selectedAcademicYearId} disabled={academicYears.length === 0 || savingAcademicYear} onChange={(event) => void setDefaultAcademicYear(event.target.value)}><option value="">{academicYears.length ? "Pilih tahun ajaran" : "Belum ada tahun ajaran"}</option>{academicYears.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_default ? " · Default" : ""}</option>)}</select>{academicYearError && <small role="alert">{academicYearError}</small>}</label>}
           <div className="module-panel-scroll">
             {activeSection !== "ringkasan" && <button type="button" className="module-shortcut" onClick={() => { setActiveSection("ringkasan"); setActiveResource(""); }}><Icon name="star" size={16} />Favorit</button>}
             {activeGroups.map((group) => <section className="module-group" key={group.title}><h2>{group.title}</h2><div>{group.items.map((item) => <button type="button" key={item.label} className={`module-link${item.resource && activeResource === item.resource ? " is-active" : !item.resource && activeSection === "ringkasan" ? " is-active" : ""}`} onClick={() => { if (activeSection === "ringkasan" || activeSection === "pengaturan") setActiveResource(""); else if (item.resource) setActiveResource(item.resource); }}><span>{item.label}</span></button>)}</div></section>)}
