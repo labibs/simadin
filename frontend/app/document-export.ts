@@ -1,6 +1,7 @@
 import Swal from "sweetalert2";
 
 type ExportQuestion = Record<string, unknown> & { id: number };
+type ExamGroup = { subject: string; kitab: string; level: string; grade: string; semester: string; year: string; questions: ExportQuestion[] };
 
 export type ExportReport = {
   name: string;
@@ -26,6 +27,10 @@ const encoder = new TextEncoder();
 const xml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 const textValue = (value: unknown) => value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "").trim();
 const dateName = () => new Date().toISOString().slice(0, 10);
+
+export function cleanQuestionText(value: unknown): string {
+  return String(value ?? "").replace(/^\s*(?:(?:No\.?\s*)?\d+\s*[.)\-:]\s*)+/i, "").trim();
+}
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -110,55 +115,85 @@ function optionList(question: ExportQuestion): { label: string; text: string }[]
   }) : [];
 }
 
-function examGroups(questions: ExportQuestion[]) {
-  const groups = new Map<string, ExportQuestion[]>();
+function examGroups(questions: ExportQuestion[]): ExamGroup[] {
+  const groups = new Map<string, ExamGroup>();
   for (const question of questions) {
-    const subject = (question.subject as Record<string, unknown> | undefined)?.name;
-    const name = textValue(subject) || "Mata Pelajaran";
-    groups.set(name, [...(groups.get(name) ?? []), question]);
+    const subject = question.subject as Record<string, unknown> | undefined;
+    const grade = question.grade as Record<string, unknown> | undefined;
+    const level = grade?.level as Record<string, unknown> | undefined;
+    const semester = question.semester as Record<string, unknown> | undefined;
+    const academicYear = semester?.academicYear as Record<string, unknown> | undefined;
+    const group: ExamGroup = {
+      subject: textValue(subject?.name) || "Mata Pelajaran",
+      kitab: textValue(subject?.kitab),
+      level: textValue(level?.name),
+      grade: textValue(grade?.name),
+      semester: textValue(semester?.name),
+      year: textValue(academicYear?.name),
+      questions: [],
+    };
+    const key = [question.subject_id ?? subject?.id ?? group.subject, subject?.kitab ?? "", question.grade_id ?? grade?.id ?? "tanpa-kelas", question.semester_id ?? semester?.id ?? "tanpa-semester"].join("|");
+    const existing = groups.get(key) ?? group;
+    existing.questions.push(question);
+    groups.set(key, existing);
   }
-  return [...groups.entries()];
+  return [...groups.values()].sort((left, right) => left.subject.localeCompare(right.subject, "id")
+    || left.kitab.localeCompare(right.kitab, "id")
+    || left.level.localeCompare(right.level, "id")
+    || left.grade.localeCompare(right.grade, "id")
+    || left.semester.localeCompare(right.semester, "id"));
 }
 
+const questionSections = [
+  { type: "multiple_choice", label: "A. Pilihan Ganda", instruction: "Pilihlah jawaban yang paling tepat!" },
+  { type: "short_answer", label: "B. Isian Singkat", instruction: "Isilah titik-titik atau jawablah dengan singkat dan tepat!" },
+  { type: "essay", label: "C. Uraian", instruction: "Jawablah pertanyaan berikut dengan jelas dan benar!" },
+] as const;
+
 function questionType(question: ExportQuestion) {
-  return question.type === "multiple_choice" ? "Pilihan Ganda" : question.type === "essay" ? "Uraian" : "Isian";
+  return question.type === "multiple_choice" ? "Pilihan Ganda" : question.type === "essay" ? "Uraian" : "Isian Singkat";
 }
 
 export function exportQuestions(questions: ExportQuestion[], format: "word" | "excel" | "pdf", printWindow?: Window | null) {
   const groups = examGroups(questions);
-  const firstQuestion = questions[0];
-  const semester = firstQuestion?.semester as Record<string, unknown> | undefined;
-  const academicYear = semester?.academicYear as Record<string, unknown> | undefined;
-  const schoolYear = textValue(academicYear?.name);
   const title = "Bank-Soal";
   if (format === "excel") {
-    const rows: unknown[][] = [["No.", "Mata Pelajaran", "Jenis", "Topik", "Soal", "Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D", "Kunci Jawaban"]];
-    questions.forEach((question, index) => {
-      const choices = optionList(question);
-      rows.push([index + 1, (question.subject as Record<string, unknown> | undefined)?.name ?? "", questionType(question), question.topic ?? "", question.content ?? "", ...["A", "B", "C", "D"].map((label) => choices.find((choice) => choice.label === label)?.text ?? ""), question.answer_key ?? ""]);
+    const rows: unknown[][] = [["No.", "Mata Pelajaran", "Kitab", "Tingkatan", "Kelas", "Semester", "Bagian", "Jenis", "Topik", "Soal", "Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D", "Kunci Jawaban"]];
+    groups.forEach((group) => {
+      rows.push(["", group.subject, group.kitab, group.level, group.grade, group.semester, "", "", "", "", "", "", "", "", ""]);
+      questionSections.forEach((section) => {
+        const subset = group.questions.filter((question) => question.type === section.type);
+        if (!subset.length) return;
+        rows.push(["", "", "", "", "", "", section.label, "", "", "", "", "", "", "", ""]);
+        subset.forEach((question, index) => {
+          const choices = optionList(question);
+          rows.push([index + 1, group.subject, group.kitab, group.level, group.grade, group.semester, section.label, questionType(question), question.topic ?? "", cleanQuestionText(question.content), ...["A", "B", "C", "D"].map((label) => choices.find((choice) => choice.label === label)?.text ?? ""), question.answer_key ?? ""]);
+        });
+      });
     });
     download(packageXlsx(rows), `${title}-${dateName()}.xlsx`);
     return;
   }
   if (format === "pdf") {
-    printHtml(`${title} ${dateName()}`, examHtml(groups, schoolYear), "", printWindow);
+    printHtml(`${title} ${dateName()}`, examHtml(groups), "", printWindow);
     return;
   }
   let body = "";
-  groups.forEach(([subject, items], groupIndex) => {
+  groups.forEach((group, groupIndex) => {
     body += para("MADRASAH DINIYAH AWALIYAH HIDAYATUSH SHIBYAN", { bold: true, center: true, size: 26 });
     body += para("SOAL UJIAN SEMESTER", { bold: true, center: true, size: 25 });
-    body += para(`TAHUN PELAJARAN ${schoolYear}`, { center: true, size: 21 });
-    body += para("Nama: ........................................................     Kelas: ....................     Tanggal: ....................");
-    body += para(`Mata Pelajaran: ${subject}`, { bold: true });
-    const types = ["multiple_choice", "short_answer", "essay"];
-    types.forEach((type) => {
-      const subset = items.filter((question) => question.type === type);
+    body += para(`TAHUN PELAJARAN ${group.year}`, { center: true, size: 21 });
+    body += para("Nama: ................................................     No. Peserta: ........................");
+    body += para(`Tingkatan: ${group.level || "................"}     Kelas: ${group.grade || "................"}     Semester: ${group.semester || "................"}`);
+    body += para(`Mata Pelajaran: ${group.subject}${group.kitab ? `     Kitab: ${group.kitab}` : ""}`, { bold: true });
+    questionSections.forEach((section) => {
+      const subset = group.questions.filter((question) => question.type === section.type);
       if (!subset.length) return;
-      body += para(type === "multiple_choice" ? "Pilihlah jawaban yang paling benar!" : type === "essay" ? "Jawablah pertanyaan berikut dengan benar!" : "Isilah pertanyaan di bawah ini dengan tepat!", { bold: true });
+      body += para(section.label, { bold: true });
+      body += para(section.instruction);
       subset.forEach((question, index) => {
-        body += para(`${index + 1}. ${question.content}`);
-        if (type === "multiple_choice") optionList(question).forEach((choice) => { body += para(`${choice.label}. ${choice.text}`); });
+        body += para(`${index + 1}. ${cleanQuestionText(question.content)}`);
+        if (section.type === "multiple_choice") optionList(question).forEach((choice) => { body += para(`${choice.label}. ${choice.text}`); });
         body += para("");
       });
     });
@@ -180,8 +215,8 @@ function packageXlsx(rows: unknown[][]): Blob {
   return zip(files, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 }
 
-function examHtml(groups: [string, ExportQuestion[]][], schoolYear: string) {
-  return `<main class="exam">${groups.map(([subject, questions], groupIndex) => `<section class="exam-page ${groupIndex ? "page-break" : ""}"><header><strong>MADRASAH DINIYAH AWALIYAH HIDAYATUSH SHIBYAN</strong><h1>SOAL UJIAN SEMESTER</h1><p>TAHUN PELAJARAN ${xml(schoolYear)}</p></header><p>Nama: .................................................... &nbsp; Kelas: .................... &nbsp; Tanggal: ....................</p><h2>Mata Pelajaran: ${xml(subject)}</h2>${["multiple_choice", "short_answer", "essay"].map((type) => { const list = questions.filter((question) => question.type === type); if (!list.length) return ""; const label = type === "multiple_choice" ? "Pilihlah jawaban yang paling benar!" : type === "essay" ? "Jawablah pertanyaan berikut dengan benar!" : "Isilah pertanyaan di bawah ini dengan tepat!"; return `<h3>${label}</h3><ol>${list.map((question) => `<li><div dir="auto">${xml(question.content)}</div>${type === "multiple_choice" ? `<div class="choices">${optionList(question).map((choice) => `<span dir="auto"><b>${xml(choice.label)}.</b> ${xml(choice.text)}</span>`).join("")}</div>` : ""}</li>`).join("")}</ol>`; }).join("")}</section>`).join("")}</main>`;
+function examHtml(groups: ExamGroup[]) {
+  return `<main class="exam">${groups.map((group, groupIndex) => `<section class="exam-page ${groupIndex ? "page-break" : ""}"><header><strong>MADRASAH DINIYAH AWALIYAH HIDAYATUSH SHIBYAN</strong><h1>SOAL UJIAN SEMESTER</h1><p>TAHUN PELAJARAN ${xml(group.year)}</p></header><div class="identity"><span>Nama: ..............................................</span><span>No. Peserta: ........................</span><span>Tingkatan: ${xml(group.level || "................")}</span><span>Kelas: ${xml(group.grade || "................")}</span><span>Semester: ${xml(group.semester || "................")}</span></div><h2>Mata Pelajaran: ${xml(group.subject)}</h2>${group.kitab ? `<p class="kitab">Kitab: ${xml(group.kitab)}</p>` : ""}${questionSections.map((section) => { const list = group.questions.filter((question) => question.type === section.type); if (!list.length) return ""; return `<section class="question-section"><h3>${xml(section.label)}</h3><p class="instruction">${xml(section.instruction)}</p><ol>${list.map((question) => `<li><div dir="auto">${xml(cleanQuestionText(question.content))}</div>${section.type === "multiple_choice" ? `<div class="choices">${optionList(question).map((choice) => `<span dir="auto"><b>${xml(choice.label)}.</b> ${xml(choice.text)}</span>`).join("")}</div>` : ""}</li>`).join("")}</ol></section>`; }).join("")}</section>`).join("")}</main>`;
 }
 
 function printHtml(title: string, content: string, extraStyles = "", target?: Window | null) {
@@ -202,14 +237,11 @@ function printHtml(title: string, content: string, extraStyles = "", target?: Wi
 }
 
 function previewDocument(title: string, content: string, extraStyles = "") {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${xml(title)}</title><style>body{font:12pt "Times New Roman",serif;color:#111}.exam{max-width:190mm;margin:auto}.exam-page{padding:0 5mm}.page-break{break-before:page}.exam header{text-align:center;border-bottom:1px solid #111;margin-bottom:18px;padding-bottom:8px}.exam h1{font-size:15pt;margin:5px}.exam h2{font-size:13pt}.exam h3{font-size:12pt;margin-top:20px}.exam li{margin:12px 0}.choices{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:7px 0 0 16px} @page{size:A4;margin:18mm}${extraStyles}</style></head><body>${content}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${xml(title)}</title><style>body{font:12pt "Times New Roman",serif;color:#111}.exam{max-width:190mm;margin:auto}.exam-page{padding:0 5mm}.page-break{break-before:page}.exam header{text-align:center;border-bottom:1px solid #111;margin-bottom:18px;padding-bottom:8px}.exam h1{font-size:15pt;margin:5px}.exam h2{font-size:13pt;margin:12px 0 4px}.exam h3{font-size:12pt;margin-top:20px}.exam .identity{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:14px 0}.exam .kitab{margin:0 0 12px}.exam .instruction{margin:0 0 4px}.exam ol{padding-left:24px}.exam li{margin:12px 0}.choices{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:7px 0 0 16px} @page{size:A4;margin:18mm}${extraStyles}</style></head><body>${content}</body></html>`;
 }
 
 export function questionPreviewDocument(questions: ExportQuestion[]) {
-  const first = questions[0];
-  const semester = first?.semester as Record<string, unknown> | undefined;
-  const year = semester?.academicYear as Record<string, unknown> | undefined;
-  return previewDocument("Pratinjau Bank Soal", examHtml(examGroups(questions), textValue(year?.name)), ".exam-page{min-height:260mm;margin:8mm auto;padding:12mm;border:1px solid #d9dfd9;background:#fff;box-shadow:0 2px 9px #00000010}.exam-page.page-break{break-before:auto}");
+  return previewDocument("Pratinjau Bank Soal", examHtml(examGroups(questions)), ".exam-page{min-height:260mm;margin:8mm auto;padding:12mm;border:1px solid #d9dfd9;background:#fff;box-shadow:0 2px 9px #00000010}.exam-page.page-break{break-before:auto}.exam-page .identity{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:14px 0}.exam-page .kitab{margin:0 0 12px}.exam-page .question-section h3{margin:17px 0 4px}.exam-page .instruction{margin:0 0 4px}.exam-page ol{padding-left:24px}.exam-page li{padding-left:3px}");
 }
 
 export function reportPreviewDocument(reports: ExportReport[]) {

@@ -71,6 +71,9 @@ class AcademicResourceController extends Controller
         if ($resource === 'questions' && $request->filled('level_id')) {
             $query->whereHas('grade', fn (Builder $grades) => $grades->where('level_id', $request->query('level_id')));
         }
+        if ($resource === 'questions' && $request->filled('academic_year_id')) {
+            $query->whereHas('semester', fn (Builder $semesters) => $semesters->where('academic_year_id', $request->query('academic_year_id')));
+        }
 
         if ($search = trim((string) $request->query('q', ''))) {
             $columns = $this->searchColumns($resource);

@@ -13,6 +13,9 @@ Route::prefix('v1')->group(function (): void {
     Route::middleware('throttle:6,1')->post('/login', [SessionController::class, 'store']);
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/user', [SessionController::class, 'show']);
+        Route::get('/user/photo', [SessionController::class, 'showPhoto']);
+        Route::post('/user/photo', [SessionController::class, 'storePhoto']);
+        Route::delete('/user/photo', [SessionController::class, 'destroyPhoto']);
         Route::post('/logout', [SessionController::class, 'destroy']);
 
         Route::middleware('can:access-academics')->group(function (): void {

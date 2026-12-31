@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
 import { apiBaseUrl, apiFetch } from "./api-client";
 import { Icon } from "./icon-component";
-import { exportQuestions, exportReports, questionPreviewDocument, reportPreviewDocument, type ExportReport } from "./document-export";
+import { cleanQuestionText, exportQuestions, exportReports, questionPreviewDocument, reportPreviewDocument, type ExportReport } from "./document-export";
 
 type Field = {
   key: string;
@@ -76,7 +76,7 @@ function dateValueToInput(value: unknown): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-export function CrudWorkspace({ section, title, selectedResource, onResourceChange, userRoles = ["admin_yayasan"] }: { section: "akademik" | "data" | "nilai" | "rapor" | "ujian" | "evaluasi" | "pengaturan"; title: string; selectedResource?: string; onResourceChange?: (resource: string) => void; userRoles?: string[] }) {
+export function CrudWorkspace({ section, title, selectedResource, onResourceChange, userRoles = ["admin_yayasan"], academicYearId = "" }: { section: "akademik" | "data" | "nilai" | "rapor" | "ujian" | "evaluasi" | "pengaturan"; title: string; selectedResource?: string; onResourceChange?: (resource: string) => void; userRoles?: string[]; academicYearId?: string }) {
   const items = useMemo(() => section === "evaluasi" ? [...resources.ujian, ...resources.nilai, ...resources.rapor] : resources[section], [section]);
   const [resourceKey, setResourceKey] = useState(items[0].key);
   useEffect(() => {
@@ -129,6 +129,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       if (resource.key === "questions" && questionLevelFilter) url.searchParams.set("level_id", questionLevelFilter);
       if (resource.key === "questions" && questionGradeFilter) url.searchParams.set("grade_id", questionGradeFilter);
       if (resource.key === "questions" && questionSemesterFilter) url.searchParams.set("semester_id", questionSemesterFilter);
+      if (resource.key === "questions" && academicYearId) url.searchParams.set("academic_year_id", academicYearId);
       const response = await apiFetch(`/${resource.key}${url.search}`);
       const body = await response.json();
       if (!response.ok) throw new Error(body.message || "Data gagal dimuat.");
@@ -138,7 +139,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     } finally {
       setBusy(false);
     }
-  }, [resource.key, search, questionSubjectFilter, questionLevelFilter, questionGradeFilter, questionSemesterFilter]);
+  }, [resource.key, search, questionSubjectFilter, questionLevelFilter, questionGradeFilter, questionSemesterFilter, academicYearId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadRows(); }, 0);
@@ -319,7 +320,8 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       const assignedRoles = Array.isArray(row?.roles) ? row.roles as string[] : [];
       if (resource.key === "users" && field.key === "role_admin") return [field.key, assignedRoles.includes("admin_yayasan")];
       const value = row?.[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined) ?? (resource.key === "questions" && field.key === "subject_id" ? questionSubjectFilter : emptyValue(field));
-      return [field.key, field.kind === "date" ? dateValueToInput(value) : field.kind === "textarea" && value !== "" && typeof value !== "string" ? JSON.stringify(value, null, 2) : value];
+      const normalizedValue = resource.key === "questions" && field.key === "content" ? cleanQuestionText(value) : value;
+      return [field.key, field.kind === "date" ? dateValueToInput(normalizedValue) : field.kind === "textarea" && normalizedValue !== "" && typeof normalizedValue !== "string" ? JSON.stringify(normalizedValue, null, 2) : normalizedValue];
     })));
     if (resource.key === "questions") setForm((current) => ({ ...current, answer_key: row?.answer_key ?? "" }));
     setError("");
@@ -357,6 +359,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         if (!payload.teacher_id && !payload.is_admin) throw new Error("Pilih data guru untuk membuat akun guru.");
       }
       if (resource.key === "questions") {
+        payload.content = cleanQuestionText(payload.content);
         const isMultipleChoice = form.type === "multiple_choice";
         const choices = isMultipleChoice
           ? questionChoices.filter((choice) => choice.text.trim()).map((choice) => ({ label: choice.label, text: choice.text.trim() }))
@@ -609,6 +612,10 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         url.searchParams.set("page", String(page));
         if (search.trim()) url.searchParams.set("q", search.trim());
         if (questionSubjectFilter) url.searchParams.set("subject_id", questionSubjectFilter);
+        if (questionLevelFilter) url.searchParams.set("level_id", questionLevelFilter);
+        if (questionGradeFilter) url.searchParams.set("grade_id", questionGradeFilter);
+        if (questionSemesterFilter) url.searchParams.set("semester_id", questionSemesterFilter);
+        if (academicYearId) url.searchParams.set("academic_year_id", academicYearId);
         const response = await apiFetch(`/questions${url.search}`);
         const body = await response.json();
         if (!response.ok) throw new Error(body.message || "Data bank soal gagal dimuat.");
@@ -626,7 +633,12 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     }
   };
 
-  const columns = useMemo(() => resource.key === "subject-grades" ? resource.fields : resource.fields.slice(0, 4), [resource]);
+  const columns = useMemo(() => {
+    const visibleFields = resource.key === "subject-grades" ? resource.fields : resource.fields.slice(0, 4);
+    return resource.key === "users"
+      ? visibleFields.map((field) => field.key === "role_admin" ? { ...field, label: "Peran / Otoritas" } : field)
+      : visibleFields;
+  }, [resource]);
   const filteredRows = useMemo(() => {
     if (resource.key === "questions") {
       return rows.filter((row) => {
@@ -675,6 +687,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     return String(value ?? "—");
   };
   const displayRowValue = (row: Row, field: Field): string => {
+    if (resource.key === "questions" && field.key === "content") return `${orderedRows.findIndex((item) => item.id === row.id) + 1}. ${cleanQuestionText(row.content)}`;
     if (resource.key === "users" && field.key === "role_admin") {
       return Array.isArray(row.roles) && (row.roles as string[]).includes("admin_yayasan") ? "Admin yayasan" : "Mengikuti penugasan guru";
     }
