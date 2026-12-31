@@ -24,6 +24,7 @@ use App\Models\TeacherAssignment;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,15 +44,15 @@ class AcademicResourceController extends Controller
         'teachers' => [Teacher::class, ['assignments.classroom', 'assignments.subject', 'homeroomAssignments.classroom'], ['teacher_number' => 'string|max:80|nullable', 'name' => 'string|max:160', 'email' => 'email|max:190|nullable', 'phone' => 'string|max:50|nullable', 'status' => 'in:active,inactive'], ['name'], ['teacher_number' => 'teachers']],
         'subjects' => [Subject::class, ['assignments.classroom', 'assignments.semester'], ['code' => 'string|max:60|nullable', 'name' => 'string|max:160', 'kitab' => 'string|max:160|nullable', 'kkm' => 'numeric|min:0|max:100|nullable', 'is_active' => 'boolean'], ['name'], ['code' => 'subjects']],
         'subject-offerings' => [SubjectOffering::class, ['grade.level', 'subject'], ['grade_id' => 'integer|exists:grades,id', 'subject_id' => 'integer|exists:subjects,id', 'is_active' => 'boolean'], ['grade_id', 'subject_id']],
-        'enrollments' => [StudentEnrollment::class, ['student', 'classroom.grade.level', 'academicYear'], ['student_id' => 'integer|exists:students,id', 'classroom_id' => 'integer|exists:classrooms,id', 'academic_year_id' => 'integer|exists:academic_years,id', 'status' => 'in:active,inactive', 'started_on' => 'date|nullable', 'ended_on' => 'date|nullable'], ['student_id', 'classroom_id', 'academic_year_id']],
+        'enrollments' => [StudentEnrollment::class, ['student', 'classroom.grade.level', 'academicYear', 'semester'], ['student_id' => 'integer|exists:students,id', 'classroom_id' => 'integer|exists:classrooms,id', 'semester_id' => 'integer|exists:semesters,id', 'status' => 'in:active,inactive'], ['student_id', 'classroom_id', 'semester_id', 'status']],
         'teacher-assignments' => [TeacherAssignment::class, ['teacher', 'classroom.grade.level', 'subject', 'semester.academicYear'], ['teacher_id' => 'integer|exists:teachers,id', 'classroom_id' => 'integer|exists:classrooms,id', 'subject_id' => 'integer|exists:subjects,id', 'semester_id' => 'integer|exists:semesters,id', 'is_active' => 'boolean'], ['teacher_id', 'classroom_id', 'subject_id', 'semester_id']],
         'homeroom-assignments' => [HomeroomAssignment::class, ['teacher', 'classroom.grade.level', 'semester.academicYear'], ['teacher_id' => 'integer|exists:teachers,id', 'classroom_id' => 'integer|exists:classrooms,id', 'semester_id' => 'integer|exists:semesters,id', 'is_active' => 'boolean'], ['teacher_id', 'classroom_id', 'semester_id']],
         'subject-grades' => [StudentSubjectGrade::class, ['enrollment.student', 'assignment.teacher', 'assignment.subject', 'assignment.classroom'], ['student_enrollment_id' => 'integer|exists:student_enrollments,id', 'teacher_assignment_id' => 'integer|exists:teacher_assignments,id', 'component_name' => 'string|max:100', 'raw_score' => 'numeric|min:0|max:100', 'predicate' => 'in:A,B,C+,C,D', 'note' => 'string|max:2000|nullable'], ['student_enrollment_id', 'teacher_assignment_id', 'component_name', 'raw_score', 'predicate']],
         'student-assessments' => [StudentAssessment::class, ['enrollment.student', 'enrollment.classroom.grade.level', 'semester.academicYear'], ['student_enrollment_id' => 'integer|exists:student_enrollments,id', 'semester_id' => 'integer|exists:semesters,id', 'category' => 'in:local_content,other', 'name' => 'string|max:160', 'raw_score' => 'numeric|min:0|max:100|nullable', 'predicate' => 'in:A,B,C+,C,D|nullable', 'kkm' => 'numeric|min:0|max:100|nullable', 'note' => 'string|max:2000|nullable'], ['student_enrollment_id', 'semester_id', 'category', 'name']],
         'homeroom-records' => [HomeroomRecord::class, ['enrollment.student', 'enrollment.classroom', 'semester'], ['student_enrollment_id' => 'integer|exists:student_enrollments,id', 'semester_id' => 'integer|exists:semesters,id', 'personality_assessments' => 'array|nullable', 'personality_assessments.spiritual.rating' => 'nullable|in:A,B,C,D', 'personality_assessments.spiritual.description' => 'nullable|string|max:2000', 'personality_assessments.social.rating' => 'nullable|in:A,B,C,D', 'personality_assessments.social.description' => 'nullable|string|max:2000', 'personality_assessments.personality.Sikap' => 'nullable|in:A,B,C,D', 'personality_assessments.personality.Kerajinan' => 'nullable|in:A,B,C,D', 'personality_assessments.personality.Kebersihan' => 'nullable|in:A,B,C,D', 'attendance_summary' => 'array|nullable', 'attendance_summary.sakit' => 'integer|min:0', 'attendance_summary.izin' => 'integer|min:0', 'attendance_summary.tanpa_keterangan' => 'integer|min:0', 'development_notes' => 'string|max:5000|nullable'], ['student_enrollment_id', 'semester_id']],
         'report-cards' => [ReportCard::class, ['classroom.grade.level', 'semester.academicYear', 'statusHistories'], ['classroom_id' => 'integer|exists:classrooms,id', 'semester_id' => 'integer|exists:semesters,id', 'status' => 'in:draft', 'review_note' => 'string|max:2000|nullable'], ['classroom_id', 'semester_id']],
-        'questions' => [Question::class, ['subject', 'grade.level', 'semester.academicYear'], ['subject_id' => 'integer|exists:subjects,id', 'grade_id' => 'integer|exists:grades,id|nullable', 'semester_id' => 'integer|exists:semesters,id|nullable', 'type' => 'in:multiple_choice,short_answer,essay', 'topic' => 'string|max:160|nullable', 'content' => 'string|max:10000', 'options' => 'array|nullable', 'answer_key' => 'string|max:5000|nullable'], ['subject_id', 'type', 'content']],
-        'users' => [User::class, [], ['name' => 'string|max:160', 'email' => 'email|max:190', 'password' => 'string|min:8|nullable', 'roles' => 'array', 'is_active' => 'boolean'], ['name', 'email', 'roles'], ['email' => 'users']],
+        'questions' => [Question::class, ['subject', 'grade.level', 'semester.academicYear', 'teacher'], ['subject_id' => 'integer|exists:subjects,id', 'grade_id' => 'integer|exists:grades,id|nullable', 'semester_id' => 'integer|exists:semesters,id|nullable', 'teacher_id' => 'integer|exists:teachers,id|nullable', 'type' => 'in:multiple_choice,short_answer,essay', 'topic' => 'string|max:160|nullable', 'content' => 'string|max:10000', 'options' => 'array|nullable', 'answer_key' => 'string|max:5000|nullable'], ['subject_id', 'type', 'content']],
+        'users' => [User::class, ['teacher'], ['teacher_id' => 'integer|exists:teachers,id|nullable', 'name' => 'string|max:160', 'email' => 'email|max:190', 'password' => 'string|min:8|nullable', 'is_admin' => 'boolean', 'is_active' => 'boolean'], ['name', 'email', 'is_admin', 'is_active'], ['email' => 'users', 'teacher_id' => 'users']],
     ];
 
     public function index(Request $request, string $resource): JsonResponse
@@ -66,6 +67,9 @@ class AcademicResourceController extends Controller
         $gradeScopedResources = ['enrollments', 'teacher-assignments', 'homeroom-assignments', 'report-cards'];
         if ($request->filled('grade_id') && in_array($resource, $gradeScopedResources, true)) {
             $query->whereHas('classroom', fn ($classrooms) => $classrooms->where('grade_id', $request->query('grade_id')));
+        }
+        if ($resource === 'questions' && $request->filled('level_id')) {
+            $query->whereHas('grade', fn (Builder $grades) => $grades->where('level_id', $request->query('level_id')));
         }
 
         if ($search = trim((string) $request->query('q', ''))) {
@@ -86,8 +90,16 @@ class AcademicResourceController extends Controller
         }
 
         $pageSize = min(max($request->integer('per_page', 25), 1), 100);
+        $page = $query->orderByDesc('id')->paginate($pageSize);
+        if ($resource === 'users') {
+            $page->getCollection()->each(function (Model $model): void {
+                if ($model instanceof User) {
+                    $model->syncTeacherRoles();
+                }
+            });
+        }
 
-        return response()->json($query->orderByDesc('id')->paginate($pageSize));
+        return response()->json($page);
     }
 
     public function resolveClassroom(Request $request): JsonResponse
@@ -138,6 +150,9 @@ class AcademicResourceController extends Controller
         $this->authorizeResource($request, $resource, 'store');
         $spec = $this->spec($resource);
         $data = $this->validatedData($request, $resource, $spec, null);
+        $data = $this->prepareUserData($resource, $data);
+        $data = $this->prepareQuestionData($request, $resource, $data);
+        $data = $this->applyEnrollmentSemester($resource, $data);
         $this->authorizeMutationData($request, $resource, $data);
         if ($resource === 'academic-years' && ! AcademicYear::query()->where('is_default', true)->exists()) {
             $data['is_default'] = true;
@@ -146,6 +161,9 @@ class AcademicResourceController extends Controller
 
         $model = DB::transaction(function () use ($spec, $data, $resource): Model {
             $created = $spec[0]::create($data);
+            if ($created instanceof User) {
+                $created->syncTeacherRoles();
+            }
             if ($resource === 'academic-years' && filter_var($data['is_default'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                 AcademicYear::query()->where('id', '!=', $created->id)->update(['is_default' => false]);
             }
@@ -169,6 +187,9 @@ class AcademicResourceController extends Controller
         $this->scopeForUser($query, $request, $resource);
         $model = $query->findOrFail($id);
         $data = $this->validatedData($request, $resource, $spec, $id);
+        $data = $this->prepareUserData($resource, array_merge($model->getAttributes(), $data));
+        $data = $this->prepareQuestionData($request, $resource, $data);
+        $data = $this->applyEnrollmentSemester($resource, array_merge($model->getAttributes(), $data));
         $this->authorizeMutationData($request, $resource, array_merge($model->getAttributes(), $data));
         if ($resource === 'academic-years' && $model->is_default && array_key_exists('is_default', $data) && ! filter_var($data['is_default'], FILTER_VALIDATE_BOOLEAN)) {
             throw ValidationException::withMessages(['is_default' => 'Tetapkan tahun ajaran lain sebagai default sebelum menonaktifkan default saat ini.']);
@@ -188,6 +209,9 @@ class AcademicResourceController extends Controller
             }
 
             $locked->fill($data)->save();
+            if ($locked instanceof User) {
+                $locked->syncTeacherRoles();
+            }
             if ($resource === 'academic-years' && filter_var($data['is_default'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
                 AcademicYear::query()->where('id', '!=', $locked->id)->update(['is_default' => false]);
             }
@@ -236,17 +260,18 @@ class AcademicResourceController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User && $user->is_active, 403);
+        $user->syncTeacherRoles();
 
         if (in_array('admin_yayasan', $user->roles ?? [], true)) {
             return;
         }
 
         $readOnlyResources = [
-            'guru_mapel' => ['teacher-assignments', 'subjects', 'grades', 'semesters', 'questions'],
+            'guru_mapel' => ['teacher-assignments', 'subjects', 'subject-offerings', 'levels', 'grades', 'semesters', 'enrollments', 'questions', 'subject-grades'],
             'wali_kelas' => ['homeroom-assignments', 'enrollments', 'teacher-assignments', 'subject-grades', 'homeroom-records', 'student-assessments', 'report-cards', 'semesters', 'grades', 'levels'],
         ];
         $writeResources = [
-            'guru_mapel' => ['questions'],
+            'guru_mapel' => ['questions', 'subject-grades'],
             'wali_kelas' => ['homeroom-records', 'student-assessments'],
         ];
 
@@ -271,7 +296,7 @@ class AcademicResourceController extends Controller
             abort_unless($canWrite, 403, 'Akun Anda hanya dapat melihat data pada modul ini.');
         }
 
-        if (in_array('guru_mapel', $user->roles ?? [], true) && in_array($resource, ['teacher-assignments', 'subjects', 'grades', 'semesters', 'questions'], true)) {
+        if (in_array('guru_mapel', $user->roles ?? [], true) && in_array($resource, ['teacher-assignments', 'subjects', 'levels', 'grades', 'semesters', 'enrollments', 'questions', 'subject-grades'], true)) {
             $this->teacherForUser($user);
         }
         if (in_array('wali_kelas', $user->roles ?? [], true)) {
@@ -293,9 +318,21 @@ class AcademicResourceController extends Controller
             match ($resource) {
                 'teacher-assignments' => $query->where('teacher_id', $teacher->id),
                 'subjects' => $query->whereHas('assignments', fn (Builder $assignmentsQuery) => $assignmentsQuery->where('teacher_id', $teacher->id)->where('is_active', true)),
+                'subject-offerings' => $query->where('is_active', true)->whereExists(function (QueryBuilder $assignmentsQuery) use ($teacher): void {
+                    $assignmentsQuery->selectRaw('1')
+                        ->from('teacher_assignments')
+                        ->join('classrooms', 'classrooms.id', '=', 'teacher_assignments.classroom_id')
+                        ->whereColumn('teacher_assignments.subject_id', 'subject_offerings.subject_id')
+                        ->whereColumn('classrooms.grade_id', 'subject_offerings.grade_id')
+                        ->where('teacher_assignments.teacher_id', $teacher->id)
+                        ->where('teacher_assignments.is_active', true);
+                }),
                 'grades' => $query->whereHas('classrooms.teacherAssignments', fn (Builder $assignmentsQuery) => $assignmentsQuery->where('teacher_id', $teacher->id)->where('is_active', true)),
+                'levels' => $query->whereHas('grades.classrooms.teacherAssignments', fn (Builder $assignmentsQuery) => $assignmentsQuery->where('teacher_id', $teacher->id)->where('is_active', true)),
                 'semesters' => $query->whereHas('teacherAssignments', fn (Builder $assignmentsQuery) => $assignmentsQuery->where('teacher_id', $teacher->id)->where('is_active', true)),
+                'enrollments' => $query->whereIn('classroom_id', (clone $assignments)->select('classroom_id')),
                 'questions' => $query->whereIn('subject_id', (clone $assignments)->select('subject_id')),
+                'subject-grades' => $query->whereHas('assignment', fn (Builder $assignmentQuery) => $assignmentQuery->where('teacher_id', $teacher->id)->where('is_active', true)),
                 default => null,
             };
 
@@ -352,6 +389,18 @@ class AcademicResourceController extends Controller
             return;
         }
 
+        if (in_array('guru_mapel', $user->roles ?? [], true) && $resource === 'subject-grades') {
+            $assignment = TeacherAssignment::query()
+                ->whereKey($data['teacher_assignment_id'] ?? null)
+                ->where('teacher_id', $teacher->id)
+                ->where('is_active', true)
+                ->first();
+            $enrollment = StudentEnrollment::query()->whereKey($data['student_enrollment_id'] ?? null)->where('status', 'active')->first();
+            abort_unless($assignment !== null && $enrollment !== null && $assignment->classroom_id === $enrollment->classroom_id && $assignment->semester_id === $enrollment->semester_id, 403, 'Nilai hanya dapat diisi untuk santri pada mapel, kelas, dan semester penugasan Anda.');
+
+            return;
+        }
+
         if (in_array('wali_kelas', $user->roles ?? [], true) && in_array($resource, ['homeroom-records', 'student-assessments'], true)) {
             $assignment = HomeroomAssignment::query()
                 ->where('teacher_id', $teacher->id)
@@ -365,10 +414,81 @@ class AcademicResourceController extends Controller
 
     private function teacherForUser(User $user): Teacher
     {
-        $teacher = Teacher::query()->where('email', $user->email)->first();
-        abort_unless($teacher instanceof Teacher && $teacher->status === 'active', 403, 'Akun ini belum terhubung dengan data guru aktif. Samakan email akun dengan email pada data guru.');
+        $teacher = $user->teacher ?? Teacher::query()->where('email', $user->email)->first();
+        abort_unless($teacher instanceof Teacher && $teacher->status === 'active', 403, 'Akun ini belum terhubung dengan data guru aktif. Hubungkan akun melalui menu Pengaturan Sistem.');
 
         return $teacher;
+    }
+
+    private function applyEnrollmentSemester(string $resource, array $data): array
+    {
+        if ($resource !== 'enrollments' || empty($data['semester_id'])) {
+            return $data;
+        }
+
+        $semester = Semester::query()->findOrFail($data['semester_id']);
+        $data['academic_year_id'] = $semester->academic_year_id;
+        $data['started_on'] = $semester->starts_on?->toDateString();
+        $data['ended_on'] = $semester->ends_on?->toDateString();
+
+        return $data;
+    }
+
+    private function prepareUserData(string $resource, array $data): array
+    {
+        if ($resource !== 'users') {
+            return $data;
+        }
+
+        $isAdmin = array_key_exists('is_admin', $data)
+            ? filter_var($data['is_admin'], FILTER_VALIDATE_BOOLEAN)
+            : in_array('admin_yayasan', $data['roles'] ?? [], true);
+        $teacherId = $data['teacher_id'] ?? null;
+
+        if ($teacherId !== null) {
+            $teacher = Teacher::query()->whereKey($teacherId)->where('status', 'active')->first();
+            if ($teacher === null) {
+                throw ValidationException::withMessages(['teacher_id' => 'Pilih data guru yang masih aktif.']);
+            }
+            if (blank($teacher->email)) {
+                throw ValidationException::withMessages(['teacher_id' => 'Tambahkan email pada data guru sebelum membuat akun.']);
+            }
+
+            $data['name'] = $teacher->name;
+            $data['email'] = $teacher->email;
+            $duplicateEmail = User::query()->where('email', $teacher->email)->when(isset($data['id']), fn (Builder $query) => $query->where('id', '!=', $data['id']))->exists();
+            if ($duplicateEmail) {
+                throw ValidationException::withMessages(['teacher_id' => 'Email guru sudah dipakai akun pengguna lain.']);
+            }
+        } elseif (! $isAdmin) {
+            throw ValidationException::withMessages(['teacher_id' => 'Pilih data guru untuk membuat akun guru.']);
+        }
+
+        $data['roles'] = $isAdmin ? ['admin_yayasan'] : [];
+        unset($data['is_admin']);
+
+        return $data;
+    }
+
+    private function prepareQuestionData(Request $request, string $resource, array $data): array
+    {
+        $user = $request->user();
+        if ($resource === 'questions' && $user instanceof User && in_array('guru_mapel', $user->roles ?? [], true)) {
+            $data['teacher_id'] = $this->teacherForUser($user)->id;
+        } elseif ($resource === 'questions' && empty($data['teacher_id'])) {
+            $teacherIds = TeacherAssignment::query()
+                ->where('subject_id', $data['subject_id'] ?? null)
+                ->where('is_active', true)
+                ->when(isset($data['grade_id']), fn (Builder $query) => $query->whereHas('classroom', fn (Builder $classroomQuery) => $classroomQuery->where('grade_id', $data['grade_id'])))
+                ->when(isset($data['semester_id']), fn (Builder $query) => $query->where('semester_id', $data['semester_id']))
+                ->distinct()
+                ->pluck('teacher_id');
+            if ($teacherIds->count() === 1) {
+                $data['teacher_id'] = $teacherIds->first();
+            }
+        }
+
+        return $data;
     }
 
     private function spec(string $resource): array
@@ -395,7 +515,6 @@ class AcademicResourceController extends Controller
         }
 
         if ($resource === 'users') {
-            $rules['roles.*'] = ['string', Rule::in(['admin_yayasan', 'guru_mapel', 'wali_kelas'])];
             $rules['password'] = $id === null ? ['required', 'string', 'min:8'] : ['sometimes', 'nullable', 'string', 'min:8'];
         }
 

@@ -41,6 +41,8 @@ export function DashboardShell() {
   const [selectedAcademicYearId, setSelectedAcademicYearId] = useState("");
   const [savingAcademicYear, setSavingAcademicYear] = useState(false);
   const [academicYearError, setAcademicYearError] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     setToday(new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric" }).format(new Date()));
@@ -50,10 +52,6 @@ export function DashboardShell() {
         const body = await response.json();
         if (active) {
           setUser(body.data);
-          if (!body.data.roles?.includes("admin_yayasan")) {
-            setActiveSection("evaluasi");
-            setActiveResource(body.data.roles?.includes("guru_mapel") ? "questions" : "homeroom-records");
-          }
         }
       }
     }).catch(() => undefined).finally(() => {
@@ -83,6 +81,22 @@ export function DashboardShell() {
     window.addEventListener("academic-years-updated", loadAcademicYears);
     return () => { active = false; window.removeEventListener("academic-years-updated", loadAcademicYears); };
   }, [user]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest(".topbar-account")) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   const setDefaultAcademicYear = async (academicYearId: string) => {
     if (!academicYearId || academicYearId === selectedAcademicYearId) return;
@@ -114,19 +128,19 @@ export function DashboardShell() {
     return <main className="auth-loading" role="status">Memeriksa sesi…</main>;
   }
   if (!user) {
-    return <AuthScreen onAuthenticated={setUser} />;
+    return <AuthScreen onAuthenticated={(authenticatedUser) => { setUser(authenticatedUser); setActiveSection("ringkasan"); setActiveResource(""); }} />;
   }
 
   const userRoles = user.roles ?? [];
   const isAdmin = userRoles.includes("admin_yayasan");
-  const roleLabel = isAdmin ? "Admin yayasan" : userRoles.includes("wali_kelas") ? "Wali kelas" : "Guru mata pelajaran";
-  const visibleNavigation = navigation.filter((item) => isAdmin || item.key === "evaluasi");
+  const roleLabel = isAdmin ? "Admin yayasan" : [userRoles.includes("guru_mapel") ? "Guru mata pelajaran" : "", userRoles.includes("wali_kelas") ? "Wali kelas" : ""].filter(Boolean).join(" · ") || "Pengguna";
+  const visibleNavigation = navigation.filter((item) => isAdmin || item.key === "ringkasan" || item.key === "evaluasi");
   const allowedEvaluationResources = userRoles.includes("guru_mapel") && userRoles.includes("wali_kelas")
-    ? new Set(["questions", "homeroom-records", "student-assessments", "report-cards"])
+    ? new Set(["questions", "subject-grades", "homeroom-records", "student-assessments", "report-cards"])
     : userRoles.includes("guru_mapel")
-      ? new Set(["questions"])
+      ? new Set(["questions", "subject-grades"])
       : new Set(["homeroom-records", "student-assessments", "report-cards"]);
-  const activeGroups = (moduleGroups[activeSection] ?? []).map((group) => ({ ...group, items: group.items.filter((item) => isAdmin || (item.resource && allowedEvaluationResources.has(item.resource))) })).filter((group) => group.items.length > 0);
+  const activeGroups = (moduleGroups[activeSection] ?? []).map((group) => ({ ...group, items: group.items.filter((item) => isAdmin || activeSection === "ringkasan" || (item.resource && allowedEvaluationResources.has(item.resource))) })).filter((group) => group.items.length > 0);
   const firstResourceForSection = (section: string) => {
     const firstItem = (moduleGroups[section] ?? []).flatMap((group) => group.items).find((item) => isAdmin || (item.resource && allowedEvaluationResources.has(item.resource)));
     return firstItem?.resource ?? "";
@@ -169,7 +183,15 @@ export function DashboardShell() {
             <span className="topbar-date"><Icon name="calendar" size={15} />{today}</span>
             <button className="topbar-icon-button" type="button" aria-label="Notifikasi belum tersedia" title="Notifikasi belum tersedia" disabled><Icon name="bell" size={17} /></button>
             <span className="topbar-user-name">{user.name}<small>{roleLabel}</small></span>
-            <button className="topbar-avatar" type="button" aria-label="Keluar dari SIMADIN" title="Keluar" onClick={logout}>{user.name.slice(0, 1).toUpperCase()}</button>
+            <div className="topbar-account">
+              <button className="topbar-avatar" type="button" aria-label="Buka menu akun" title="Menu akun" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{user.name.slice(0, 1).toUpperCase()}</button>
+              {accountMenuOpen && <div className="account-popover" role="menu" aria-label="Menu akun">
+                <div className="account-popover-user"><span className="account-popover-avatar">{user.name.slice(0, 1).toUpperCase()}</span><div><strong>{user.name}</strong><small>{roleLabel}</small><small>{user.email}</small></div></div>
+                <div className="account-popover-divider" />
+                <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setProfileOpen(true); }}><Icon name="badge" size={17} /><span>Profil</span></button>
+                <button className="account-popover-logout" type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); void logout(); }}><Icon name="arrow" size={17} /><span>Keluar</span></button>
+              </div>}
+            </div>
           </div>
         </header>
 
@@ -178,9 +200,10 @@ export function DashboardShell() {
           {activeSection === "data" ? <DataMenu selectedResource={activeResource} onResourceChange={setActiveResource} /> : null}
           {activeSection === "evaluasi" ? <NilaiMenu selectedResource={activeResource} onResourceChange={setActiveResource} userRoles={userRoles} /> : null}
           {activeSection === "pengaturan" && isAdmin ? <CrudWorkspace section="pengaturan" title="Pengaturan" selectedResource={activeResource} onResourceChange={setActiveResource} userRoles={userRoles} /> : null}
-          {activeSection === "ringkasan" && isAdmin ? <RingkasanMenu userName={user.name.split(" ")[0]} activeAcademicYear={academicYears.find((year) => String(year.id) === selectedAcademicYearId)} onNavigate={(section, resource) => { setActiveSection(section); setActiveResource(resource ?? firstResourceForSection(section)); }} /> : null}
+          {activeSection === "ringkasan" ? <RingkasanMenu userName={user.name.split(" ")[0]} userRoles={userRoles} activeAcademicYear={academicYears.find((year) => String(year.id) === selectedAcademicYearId)} onNavigate={(section, resource) => { setActiveSection(section); setActiveResource(resource ?? firstResourceForSection(section)); }} /> : null}
         </main>
       </div>
+      {profileOpen && <div className="profile-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileOpen(false); }}><section className="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title"><button className="profile-dialog-close" type="button" aria-label="Tutup profil" onClick={() => setProfileOpen(false)}>×</button><span className="profile-dialog-avatar">{user.name.slice(0, 1).toUpperCase()}</span><h2 id="profile-dialog-title">Profil pengguna</h2><p>Informasi akun SIMADIN Anda.</p><dl><div><dt>Nama</dt><dd>{user.name}</dd></div><div><dt>Email</dt><dd>{user.email}</dd></div><div><dt>Otoritas</dt><dd>{roleLabel}</dd></div></dl></section></div>}
       <nav className="mobile-bottom-nav" aria-label="Menu utama">
         {visibleNavigation.map((item) => <button key={item.key} type="button" className={`mobile-bottom-link${activeSection === item.key ? " is-active" : ""}`} aria-label={item.label} title={item.label} aria-current={activeSection === item.key ? "page" : undefined} onClick={() => { setActiveSection(item.key); setActiveResource(firstResourceForSection(item.key)); }}><Icon name={item.icon} size={20} /><span>{item.label}</span></button>)}
         {isAdmin && <button type="button" className={`mobile-bottom-link${activeSection === "pengaturan" ? " is-active" : ""}`} aria-label="Pengaturan" title="Pengaturan" aria-current={activeSection === "pengaturan" ? "page" : undefined} onClick={() => { setActiveSection("pengaturan"); setActiveResource("users"); }}><Icon name="settings" size={20} /><span>Pengaturan</span></button>}

@@ -1,4 +1,6 @@
-const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1").replace(/\/$/, "");
+const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+const configuredApiIsLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i.test(configuredApiBase ?? "");
+const apiBase = (configuredApiBase && !configuredApiIsLocal ? configuredApiBase : process.env.NODE_ENV === "development" ? "http://localhost:8000/api/v1" : "/backend-api").replace(/\/$/, "");
 
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
@@ -7,10 +9,19 @@ function readCookie(name: string): string | null {
 }
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  if (!apiBase) {
+    throw new Error("URL backend belum dikonfigurasi. Atur SIMADIN_API_ORIGIN pada environment Vercel lalu deploy ulang.");
+  }
+
   const method = (init.method ?? "GET").toUpperCase();
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const apiOrigin = new URL(apiBase).origin;
-    await fetch(`${apiOrigin}/sanctum/csrf-cookie`, { credentials: "include" });
+    const csrfUrl = apiBase.startsWith("/backend-api")
+      ? "/backend-sanctum/csrf-cookie"
+      : `${new URL(apiBase).origin}/sanctum/csrf-cookie`;
+    const csrfResponse = await fetch(csrfUrl, { credentials: "include" });
+    if (!csrfResponse.ok) {
+      throw new Error("Backend Laravel tidak dapat menyiapkan sesi login. Periksa SIMADIN_API_ORIGIN dan konfigurasi Sanctum.");
+    }
   }
 
   const headers = new Headers(init.headers);
@@ -24,6 +35,6 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 }
 
 export function apiBaseUrl(): string {
-  return apiBase;
+  return apiBase.startsWith("/") && typeof window !== "undefined" ? `${window.location.origin}${apiBase}` : apiBase;
 }
 

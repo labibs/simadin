@@ -27,19 +27,24 @@ class SessionController extends Controller
         }
 
         $request->session()->regenerate();
+        $user = $request->user();
+        $user->syncTeacherRoles();
         AuditLog::query()->create([
-            'user_id' => $request->user()->id,
+            'user_id' => $user->id,
             'action' => 'login',
             'entity_type' => 'users',
-            'entity_id' => $request->user()->id,
+            'entity_id' => $user->id,
         ]);
 
-        return response()->json(['data' => $request->user()]);
+        return response()->json(['data' => $user]);
     }
 
     public function show(Request $request): JsonResponse
     {
-        return response()->json(['data' => $request->user()]);
+        $user = $request->user();
+        $user->syncTeacherRoles();
+
+        return response()->json(['data' => $user]);
     }
 
     public function destroy(Request $request): JsonResponse

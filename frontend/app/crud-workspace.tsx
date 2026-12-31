@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Swal from "sweetalert2";
@@ -11,13 +11,13 @@ type Field = {
   label: string;
   kind?: "text" | "number" | "date" | "email" | "password" | "boolean" | "textarea" | "select";
   required?: boolean;
-  lookup?: { resource: string; labelPaths: string[] };
+  lookup?: { resource: string; labelPaths: string[]; valuePath?: string };
   options?: { value: string; label: string }[];
 };
 
 type Resource = { key: string; label: string; fields: Field[] };
 type Row = Record<string, unknown> & { id: number };
-type SelectOption = { value: string; label: string; context?: { classroomId: string; gradeId: string; academicYearId: string } };
+type SelectOption = { value: string; label: string; context?: { classroomId: string; gradeId: string; academicYearId: string; semesterId: string; subjectId: string; teacherName: string; teacherEmail: string } };
 type QuestionChoice = { label: string; text: string };
 type HomeroomForm = { spiritualRating: string; spiritualDescription: string; socialRating: string; socialDescription: string; personality: Record<string, string>; sickDays: string; leaveDays: string; unexplainedDays: string };
 type PreviewState = { kind: "questions"; questions: Row[]; document: string } | { kind: "reports"; reports: ExportReport[]; document: string };
@@ -38,28 +38,28 @@ const resources: Record<string, Resource[]> = {
     { key: "levels", label: "Tingkatan", fields: [{ key: "name", label: "Nama tingkatan", required: true }, { key: "sort_order", label: "Urutan", kind: "number" }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
     { key: "grades", label: "Kelas/tingkat", fields: [{ key: "level_id", label: "Jenjang", kind: "select", required: true, lookup: { resource: "levels", labelPaths: ["name"] } }, { key: "name", label: "Nama kelas", required: true }, { key: "sort_order", label: "Urutan", kind: "number" }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
     { key: "subjects", label: "Mata pelajaran dan kitab", fields: [{ key: "code", label: "Kode" }, { key: "name", label: "Nama mata pelajaran", required: true }, { key: "kitab", label: "Kitab" }, { key: "kkm", label: "KKM", kind: "number" }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
-    { key: "subject-offerings", label: "Mata pelajaran per kelas", fields: [{ key: "grade_id", label: "Kelas/tingkat", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name"] } }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
+    { key: "subject-offerings", label: "Mata pelajaran per kelas", fields: [{ key: "grade_id", label: "Kelas/tingkat", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name", "kitab"] } }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
   ],
   data: [
     { key: "students", label: "Santri", fields: [{ key: "student_number", label: "NIS" }, { key: "name", label: "Nama santri", required: true }, { key: "date_of_birth", label: "Tanggal lahir", kind: "date" }, { key: "status", label: "Status", kind: "select", required: true, options: [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }] }] },
     { key: "teachers", label: "Guru", fields: [{ key: "teacher_number", label: "NIG" }, { key: "name", label: "Nama guru", required: true }, { key: "email", label: "Email", kind: "email" }, { key: "phone", label: "Telepon" }, { key: "status", label: "Status", kind: "select", required: true, options: [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }] }] },
-    { key: "enrollments", label: "Penempatan santri", fields: [{ key: "student_id", label: "Santri", kind: "select", required: true, lookup: { resource: "students", labelPaths: ["student_number", "name"] } }, { key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "academic_year_id", label: "Tahun ajaran", kind: "select", required: true, lookup: { resource: "academic-years", labelPaths: ["name"] } }, { key: "status", label: "Status", kind: "select", required: true, options: [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }] }, { key: "started_on", label: "Mulai", kind: "date" }, { key: "ended_on", label: "Selesai", kind: "date" }] },
-    { key: "teacher-assignments", label: "Penugasan guru mapel", fields: [{ key: "teacher_id", label: "Guru", kind: "select", required: true, lookup: { resource: "teachers", labelPaths: ["teacher_number", "name"] } }, { key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
+    { key: "enrollments", label: "Penempatan santri", fields: [{ key: "student_id", label: "Santri", kind: "select", required: true, lookup: { resource: "students", labelPaths: ["student_number", "name"] } }, { key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "status", label: "Status", kind: "select", required: true, options: [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Tidak aktif" }] }] },
+    { key: "teacher-assignments", label: "Penugasan guru mapel", fields: [{ key: "teacher_id", label: "Guru", kind: "select", required: true, lookup: { resource: "teachers", labelPaths: ["teacher_number", "name"] } }, { key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name", "kitab"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
     { key: "homeroom-assignments", label: "Wali kelas", fields: [{ key: "teacher_id", label: "Guru", kind: "select", required: true, lookup: { resource: "teachers", labelPaths: ["teacher_number", "name"] } }, { key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "is_active", label: "Aktif", kind: "boolean" }] },
   ],
   nilai: [
-    { key: "subject-grades", label: "Nilai mata pelajaran", fields: [{ key: "teacher_assignment_id", label: "Mapel, kelas, guru, semester", kind: "select", required: true, lookup: { resource: "teacher-assignments", labelPaths: ["subject.name", "classroom.grade.level.name", "classroom.grade.name", "teacher.name", "semester.name"] } }, { key: "student_enrollment_id", label: "Santri di kelas mapel", kind: "select", required: true, lookup: { resource: "enrollments", labelPaths: ["student.student_number", "student.name"] } }, { key: "raw_score", label: "Nilai", kind: "number", required: true }, { key: "predicate", label: "Predikat", kind: "select", required: true, options: [{ value: "A", label: "A" }, { value: "B", label: "B" }, { value: "C+", label: "C+" }, { value: "C", label: "C" }, { value: "D", label: "D" }] }, { key: "note", label: "Deskripsi", kind: "textarea" }] },
+    { key: "subject-grades", label: "Nilai mata pelajaran", fields: [{ key: "teacher_assignment_id", label: "Mapel, kelas, guru, semester", kind: "select", required: true, lookup: { resource: "teacher-assignments", labelPaths: ["subject.name", "subject.kitab", "classroom.grade.level.name", "classroom.grade.name", "teacher.name", "semester.name"] } }, { key: "student_enrollment_id", label: "Santri di kelas mapel", kind: "select", required: true, lookup: { resource: "enrollments", labelPaths: ["student.student_number", "student.name"] } }, { key: "raw_score", label: "Nilai", kind: "number", required: true }, { key: "predicate", label: "Predikat", kind: "select", required: true, options: [{ value: "A", label: "A" }, { value: "B", label: "B" }, { value: "C+", label: "C+" }, { value: "C", label: "C" }, { value: "D", label: "D" }] }, { key: "note", label: "Deskripsi", kind: "textarea" }] },
     { key: "student-assessments", label: "Nilai selain mapel", fields: [{ key: "student_enrollment_id", label: "Santri dan kelas", kind: "select", required: true, lookup: { resource: "enrollments", labelPaths: ["student.student_number", "student.name", "classroom.grade.level.name", "classroom.grade.name", "academicYear.name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "category", label: "Jenis capaian", kind: "select", required: true, options: [{ value: "local_content", label: "Muatan lokal" }, { value: "other", label: "Penilaian lain" }] }, { key: "name", label: "Nama capaian (contoh: Praktik Ibadah)", required: true }, { key: "raw_score", label: "Nilai", kind: "number" }, { key: "predicate", label: "Predikat", kind: "select", options: [{ value: "A", label: "A" }, { value: "B", label: "B" }, { value: "C+", label: "C+" }, { value: "C", label: "C" }, { value: "D", label: "D" }] }, { key: "kkm", label: "KKM", kind: "number" }, { key: "note", label: "Deskripsi", kind: "textarea" }] },
     { key: "homeroom-records", label: "Sikap, kepribadian dan kehadiran", fields: [{ key: "student_enrollment_id", label: "Santri dan kelas", kind: "select", required: true, lookup: { resource: "enrollments", labelPaths: ["student.student_number", "student.name", "classroom.grade.level.name", "classroom.grade.name", "academicYear.name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "development_notes", label: "Catatan pengembangan diri", kind: "textarea" }] },
   ],
   rapor: [
-    { key: "report-cards", label: "Rapor kelas", fields: [{ key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "status", label: "Status", required: true, options: [{ value: "draft", label: "Draft" }] }, { key: "review_note", label: "Catatan", kind: "textarea" }] },
+    { key: "report-cards", label: "Rapor kelas", fields: [{ key: "grade_id", label: "Kelas", kind: "select", required: true, lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", required: true, lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "status", label: "Status rapor", kind: "select", required: true, options: [{ value: "draft", label: "Draft" }] }, { key: "review_note", label: "Catatan", kind: "textarea" }] },
   ],
   ujian: [
-    { key: "questions", label: "Bank soal", fields: [{ key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name"] } }, { key: "type", label: "Jenis soal", kind: "select", required: true, options: [{ value: "multiple_choice", label: "Pilihan ganda" }, { value: "short_answer", label: "Isian singkat" }, { value: "essay", label: "Uraian" }] }, { key: "content", label: "Isi soal", kind: "textarea", required: true }, { key: "grade_id", label: "Kelas/tingkat", kind: "select", lookup: { resource: "grades", labelPaths: ["level.name", "name"] } }, { key: "semester_id", label: "Semester", kind: "select", lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "topic", label: "Topik" }] },
+    { key: "questions", label: "Bank soal", fields: [{ key: "subject_id", label: "Mata pelajaran/kitab", kind: "select", required: true, lookup: { resource: "subjects", labelPaths: ["name", "kitab"] } }, { key: "type", label: "Jenis soal", kind: "select", required: true, options: [{ value: "multiple_choice", label: "Pilihan ganda" }, { value: "short_answer", label: "Isian singkat" }, { value: "essay", label: "Uraian" }] }, { key: "content", label: "Isi soal", kind: "textarea", required: true }, { key: "grade_id", label: "Kelas/tingkat", kind: "select", required: true, lookup: { resource: "subject-offerings", labelPaths: ["grade.level.name", "grade.name"], valuePath: "grade_id" } }, { key: "semester_id", label: "Semester", kind: "select", lookup: { resource: "semesters", labelPaths: ["academicYear.name", "name"] } }, { key: "topic", label: "Topik" }] },
   ],
   pengaturan: [
-    { key: "users", label: "Akun pengguna dan peran", fields: [{ key: "name", label: "Nama pengguna", required: true }, { key: "email", label: "Email guru untuk menghubungkan penugasan", kind: "email", required: true }, { key: "role_admin", label: "Admin yayasan", kind: "boolean" }, { key: "role_teacher", label: "Guru mata pelajaran", kind: "boolean" }, { key: "role_homeroom", label: "Wali kelas", kind: "boolean" }, { key: "is_active", label: "Akun aktif", kind: "boolean" }, { key: "password", label: "Kata sandi (kosongkan saat tidak ingin mengubah)", kind: "password" }] },
+    { key: "users", label: "Akun pengguna dan peran", fields: [{ key: "teacher_id", label: "Data guru", kind: "select", lookup: { resource: "teachers", labelPaths: ["teacher_number", "name", "email"] } }, { key: "name", label: "Nama pengguna", required: true }, { key: "email", label: "Email login", kind: "email", required: true }, { key: "role_admin", label: "Admin yayasan", kind: "boolean" }, { key: "is_active", label: "Akun aktif", kind: "boolean" }, { key: "password", label: "Kata sandi (kosongkan saat tidak ingin mengubah)", kind: "password" }] },
   ],
 };
 
@@ -87,7 +87,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
   }, [items, selectedResource]);
   const resource = items.find((item) => item.key === resourceKey) ?? items[0];
   const canWrite = userRoles.includes("admin_yayasan")
-    || (resource.key === "questions" && userRoles.includes("guru_mapel"))
+    || (["questions", "subject-grades"].includes(resource.key) && userRoles.includes("guru_mapel"))
     || (["homeroom-records", "student-assessments"].includes(resource.key) && userRoles.includes("wali_kelas"));
   const [rows, setRows] = useState<Row[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -99,6 +99,11 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
   const [lookupOptions, setLookupOptions] = useState<Record<string, SelectOption[]>>({});
   const [search, setSearch] = useState("");
   const [questionSubjectFilter, setQuestionSubjectFilter] = useState("");
+  const [questionLevelFilter, setQuestionLevelFilter] = useState("");
+  const [questionGradeFilter, setQuestionGradeFilter] = useState("");
+  const [questionSemesterFilter, setQuestionSemesterFilter] = useState("");
+  const [questionLevels, setQuestionLevels] = useState<SelectOption[]>([]);
+  const [questionGrades, setQuestionGrades] = useState<SelectOption[]>([]);
   const [reportLevelFilter, setReportLevelFilter] = useState("");
   const [reportGradeFilter, setReportGradeFilter] = useState("");
   const [reportStudentFilter, setReportStudentFilter] = useState("");
@@ -121,6 +126,9 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       url.searchParams.set("per_page", "100");
       if (search.trim()) url.searchParams.set("q", search.trim());
       if (resource.key === "questions" && questionSubjectFilter) url.searchParams.set("subject_id", questionSubjectFilter);
+      if (resource.key === "questions" && questionLevelFilter) url.searchParams.set("level_id", questionLevelFilter);
+      if (resource.key === "questions" && questionGradeFilter) url.searchParams.set("grade_id", questionGradeFilter);
+      if (resource.key === "questions" && questionSemesterFilter) url.searchParams.set("semester_id", questionSemesterFilter);
       const response = await apiFetch(`/${resource.key}${url.search}`);
       const body = await response.json();
       if (!response.ok) throw new Error(body.message || "Data gagal dimuat.");
@@ -130,14 +138,33 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     } finally {
       setBusy(false);
     }
-  }, [resource.key, search, questionSubjectFilter]);
+  }, [resource.key, search, questionSubjectFilter, questionLevelFilter, questionGradeFilter, questionSemesterFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadRows(); }, 0);
     return () => window.clearTimeout(timer);
   }, [loadRows]);
 
-  useEffect(() => setSelectedIds([]), [resource.key, search, questionSubjectFilter, reportLevelFilter, reportGradeFilter, reportStudentFilter]);
+  useEffect(() => setSelectedIds([]), [resource.key, search, questionSubjectFilter, questionLevelFilter, questionGradeFilter, questionSemesterFilter, reportLevelFilter, reportGradeFilter, reportStudentFilter]);
+
+  useEffect(() => {
+    let active = true;
+    if (resource.key !== "questions") return () => { active = false; };
+    void apiFetch("/levels?per_page=100").then((response) => response.json()).then((body) => {
+      if (active) setQuestionLevels((Array.isArray(body.data) ? body.data : []).map((row: Row) => ({ value: String(row.id), label: String(row.name) })));
+    }).catch(() => { if (active) setError("Daftar tingkatan bank soal gagal dimuat."); });
+    return () => { active = false; };
+  }, [resource.key]);
+
+  useEffect(() => {
+    let active = true;
+    setQuestionGrades([]);
+    if (resource.key !== "questions" || !questionLevelFilter) return () => { active = false; };
+    void apiFetch(`/grades?level_id=${questionLevelFilter}&per_page=100`).then((response) => response.json()).then((body) => {
+      if (active) setQuestionGrades((Array.isArray(body.data) ? body.data : []).map((row: Row) => ({ value: String(row.id), label: String(row.name) })));
+    }).catch(() => { if (active) setError("Daftar kelas bank soal gagal dimuat."); });
+    return () => { active = false; };
+  }, [resource.key, questionLevelFilter]);
 
   useEffect(() => {
     let active = true;
@@ -154,11 +181,13 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
           .map((path) => lookupValue(row, path))
           .filter((value) => value !== undefined && value !== null && String(value).trim() !== "")
           .map(String)
-          .join(" Â· ");
+          .join(" · ");
         const classroomId = lookupValue(row, "classroom_id") ?? lookupValue(row, "classroom.id");
         const gradeId = lookupValue(row, "grade_id") ?? lookupValue(row, "classroom.grade_id");
         const academicYearId = lookupValue(row, "academic_year_id") ?? lookupValue(row, "classroom.academic_year_id") ?? lookupValue(row, "semester.academic_year_id");
-        return { value: String(row.id), label: label || `${field.label} #${row.id}`, context: { classroomId: String(classroomId ?? ""), gradeId: String(gradeId ?? ""), academicYearId: String(academicYearId ?? "") } };
+        const subjectId = lookupValue(row, "subject_id");
+        const semesterId = lookupValue(row, "semester_id") ?? lookupValue(row, "semester.id");
+        return { value: String(field.lookup!.valuePath ? lookupValue(row, field.lookup!.valuePath) : row.id), label: label || `${field.label} #${row.id}`, context: { classroomId: String(classroomId ?? ""), gradeId: String(gradeId ?? ""), academicYearId: String(academicYearId ?? ""), semesterId: String(semesterId ?? ""), subjectId: String(subjectId ?? ""), teacherName: String(row.name ?? ""), teacherEmail: String(row.email ?? "") } };
       });
       return [field.key, options] as const;
     })).then((entries) => {
@@ -213,7 +242,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         const student = enrollment.student as Record<string, unknown> | undefined;
         if (!student) continue;
         const id = String(student.id);
-        byStudent.set(id, { value: id, label: [student.student_number, student.name].filter(Boolean).join(" Â· ") });
+        byStudent.set(id, { value: id, label: [student.student_number, student.name].filter(Boolean).join(" · ") });
         const ids = classIds.get(id) ?? new Set<number>();
         ids.add(Number((enrollment.classroom as Record<string, unknown> | undefined)?.grade_id));
         classIds.set(id, ids);
@@ -282,9 +311,13 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       setQuestionChoices([]);
     }
     setForm(Object.fromEntries(resource.fields.map((field) => {
+      if (resource.key === "questions" && field.key === "grade_id" && !row?.grade_id) {
+        const subjectId = String(row?.subject_id ?? questionSubjectFilter);
+        const availableGrades = (lookupOptions.grade_id ?? []).filter((option) => option.context?.subjectId === subjectId);
+        if (availableGrades.length === 1) return [field.key, availableGrades[0].value];
+      }
       const assignedRoles = Array.isArray(row?.roles) ? row.roles as string[] : [];
-      const roleForField: Record<string, string> = { role_admin: "admin_yayasan", role_teacher: "guru_mapel", role_homeroom: "wali_kelas" };
-      if (resource.key === "users" && roleForField[field.key]) return [field.key, assignedRoles.includes(roleForField[field.key])];
+      if (resource.key === "users" && field.key === "role_admin") return [field.key, assignedRoles.includes("admin_yayasan")];
       const value = row?.[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined) ?? (resource.key === "questions" && field.key === "subject_id" ? questionSubjectFilter : emptyValue(field));
       return [field.key, field.kind === "date" ? dateValueToInput(value) : field.kind === "textarea" && value !== "" && typeof value !== "string" ? JSON.stringify(value, null, 2) : value];
     })));
@@ -318,16 +351,10 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         return [field.key, value === "" ? null : value];
       }));
       if (resource.key === "users") {
-        payload.roles = [
-          payload.role_admin ? "admin_yayasan" : null,
-          payload.role_teacher ? "guru_mapel" : null,
-          payload.role_homeroom ? "wali_kelas" : null,
-        ].filter(Boolean);
+        payload.is_admin = Boolean(payload.role_admin);
         delete payload.role_admin;
-        delete payload.role_teacher;
-        delete payload.role_homeroom;
         if (!String(payload.password ?? "").trim()) delete payload.password;
-        if ((payload.roles as unknown[]).length === 0) throw new Error("Pilih minimal satu peran untuk akun ini.");
+        if (!payload.teacher_id && !payload.is_admin) throw new Error("Pilih data guru untuk membuat akun guru.");
       }
       if (resource.key === "questions") {
         const isMultipleChoice = form.type === "multiple_choice";
@@ -360,7 +387,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       if (["enrollments", "teacher-assignments", "homeroom-assignments", "report-cards"].includes(resource.key)) {
         const gradeId = Number(payload.grade_id);
         const semester = lookupOptions.semester_id?.find((option) => option.value === String(form.semester_id ?? ""));
-        const academicYearId = resource.key === "enrollments" ? Number(payload.academic_year_id) : Number(semester?.context?.academicYearId);
+        const academicYearId = Number(semester?.context?.academicYearId);
         if (!gradeId || !academicYearId) throw new Error("Pilih kelas dan tahun ajaran/semester yang sesuai.");
         const classroomResponse = await apiFetch("/classrooms/resolve", {
           method: "POST",
@@ -378,7 +405,12 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         body: JSON.stringify(payload),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.message || Object.values(body.errors ?? {}).flat().join(" ") || "Data gagal disimpan.");
+      if (!response.ok) {
+        const validationMessages = Object.entries(body.errors ?? {})
+          .flatMap(([field, messages]) => (Array.isArray(messages) ? messages : [messages]).map((message) => `${field}: ${String(message)}`))
+          .join(" ");
+        throw new Error(validationMessages || body.message || "Data gagal disimpan.");
+      }
       setEditing(null);
       setForm({});
       setNotice("Data berhasil disimpan.");
@@ -516,7 +548,7 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         const description = (value: unknown) => {
           if (value && typeof value === "object") {
             const item = value as Record<string, unknown>;
-            return [item.rating, item.description].filter(Boolean).join(" â€” ");
+            return [item.rating, item.description].filter(Boolean).join(" — ");
           }
           return String(value ?? "");
         };
@@ -595,7 +627,21 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
   };
 
   const columns = useMemo(() => resource.key === "subject-grades" ? resource.fields : resource.fields.slice(0, 4), [resource]);
-  const filteredRows = useMemo(() => resource.key !== "report-cards" ? rows : rows.filter((row) => {
+  const filteredRows = useMemo(() => {
+    if (resource.key === "questions") {
+      return rows.filter((row) => {
+        const subject = row.subject as Record<string, unknown> | undefined;
+        const grade = row.grade as Record<string, unknown> | undefined;
+        const level = grade?.level as Record<string, unknown> | undefined;
+        const semester = row.semester as Record<string, unknown> | undefined;
+        return (!questionSubjectFilter || String(row.subject_id ?? subject?.id ?? "") === questionSubjectFilter)
+          && (!questionLevelFilter || String(level?.id ?? "") === questionLevelFilter)
+          && (!questionGradeFilter || String(row.grade_id ?? grade?.id ?? "") === questionGradeFilter)
+          && (!questionSemesterFilter || String(row.semester_id ?? semester?.id ?? "") === questionSemesterFilter);
+      });
+    }
+    if (resource.key !== "report-cards") return rows;
+    return rows.filter((row) => {
     const classroom = row.classroom as Record<string, unknown> | undefined;
     const grade = classroom?.grade as Record<string, unknown> | undefined;
     const level = grade?.level as Record<string, unknown> | undefined;
@@ -603,13 +649,16 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     if (reportGradeFilter && String(grade?.id ?? "") !== reportGradeFilter) return false;
     if (reportStudentFilter && !(reportStudentClasses[reportStudentFilter] ?? []).includes(Number(grade?.id))) return false;
     return true;
-  }), [resource.key, rows, reportLevelFilter, reportGradeFilter, reportStudentFilter, reportStudentClasses]);
+    });
+  }, [resource.key, rows, questionSubjectFilter, questionLevelFilter, questionGradeFilter, questionSemesterFilter, reportLevelFilter, reportGradeFilter, reportStudentFilter, reportStudentClasses]);
   const orderedRows = useMemo(() => resource.key !== "questions" ? filteredRows : [...filteredRows].sort((a, b) => {
     const subjectA = String((a.subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel");
     const subjectB = String((b.subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel");
     return subjectA.localeCompare(subjectB, "id") || b.id - a.id;
   }), [resource.key, filteredRows]);
-  const primaryField = resource.fields.find((field) => field.key === "name") ?? resource.fields.find((field) => ["content", "component_name", "student_number"].includes(field.key)) ?? resource.fields[0];
+  const primaryField = resource.key === "subject-offerings"
+    ? resource.fields.find((field) => field.key === "subject_id") ?? resource.fields[0]
+    : resource.fields.find((field) => field.key === "name") ?? resource.fields.find((field) => ["content", "component_name", "student_number"].includes(field.key)) ?? resource.fields[0];
   const detailFields = resource.fields.filter((field) => field.key !== primaryField?.key).slice(0, 3);
   const tableFields = columns.filter((field) => field.key !== primaryField?.key);
   const identityDetailField = tableFields[0];
@@ -619,13 +668,30 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       const dateOnly = dateValueToInput(value);
       if (dateOnly) return dateOnly.split("-").reverse().join("-");
     }
-    if (field.key === "is_default") return value ? "Default" : "â€”";
+    if (field.key === "is_default") return value ? "Default" : "—";
     if (field.kind === "boolean") return value ? "Aktif" : "Tidak aktif";
     const options = field.lookup ? lookupOptions[field.key] : field.options;
-    if (options) return options.find((option) => option.value === String(value))?.label ?? "â€”";
-    return String(value ?? "â€”");
+    if (options) return options.find((option) => option.value === String(value))?.label ?? "—";
+    return String(value ?? "—");
   };
-  const displayRowValue = (row: Row, field: Field): string => displayValue(field, row[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined));
+  const displayRowValue = (row: Row, field: Field): string => {
+    if (resource.key === "users" && field.key === "role_admin") {
+      return Array.isArray(row.roles) && (row.roles as string[]).includes("admin_yayasan") ? "Admin yayasan" : "Mengikuti penugasan guru";
+    }
+    if (resource.key === "report-cards" && field.key === "grade_id") {
+      if (reportStudentFilter) return reportStudents.find((student) => student.value === reportStudentFilter)?.label ?? "Santri terpilih";
+      return "Semua santri";
+    }
+    return displayValue(field, row[field.key] ?? (field.key === "grade_id" ? lookupValue(row, "classroom.grade_id") : undefined));
+  };
+  const questionMetadata = (row: Row): string => {
+    const teacher = row.teacher as Record<string, unknown> | undefined;
+    const grade = row.grade as Record<string, unknown> | undefined;
+    const level = grade?.level as Record<string, unknown> | undefined;
+    const semester = row.semester as Record<string, unknown> | undefined;
+    const academicYear = semester?.academicYear as Record<string, unknown> | undefined;
+    return [`Guru: ${teacher?.name ?? "Belum tercatat"}`, `Tingkatan: ${level?.name ?? "—"}`, `Kelas: ${grade?.name ?? "—"}`, `Semester: ${[academicYear?.name, semester?.name].filter(Boolean).join(" / ") || "—"}`].join(" · ");
+  };
   const exportRowsCsv = (sourceRows: Row[]) => {
     if (sourceRows.length === 0) return;
     const csvCell = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -640,12 +706,41 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
   };
   const toggleSelectedRow = (id: number) => setSelectedIds((current) => current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id]);
   const selectAllRows = () => setSelectedIds((current) => orderedRows.length > 0 && orderedRows.every((row) => current.includes(row.id)) ? [] : orderedRows.map((row) => row.id));
+  const updateSelectValue = (field: Field, value: string) => {
+    if (resource.key === "users" && field.key === "teacher_id") {
+      const teacher = lookupOptions.teacher_id?.find((option) => option.value === value);
+      setForm({
+        ...form,
+        teacher_id: value,
+        name: teacher?.context?.teacherName || (value ? form.name || "" : ""),
+        email: teacher?.context?.teacherEmail || (value ? form.email || "" : ""),
+      });
+      return;
+    }
+
+    if (resource.key === "questions" && field.key === "subject_id") {
+      const availableGrades = (lookupOptions.grade_id ?? []).filter((option) => option.context?.subjectId === value);
+      setForm({ ...form, subject_id: value, grade_id: availableGrades.length === 1 ? availableGrades[0].value : "" });
+      return;
+    }
+
+    setForm({
+      ...form,
+      [field.key]: value,
+      ...(resource.key === "subject-grades" && field.key === "teacher_assignment_id" ? { student_enrollment_id: "" } : {}),
+      ...(["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "student_enrollment_id" ? { semester_id: "" } : {}),
+    });
+  };
   const selectOptions = (field: Field): SelectOption[] => {
     const options: SelectOption[] = field.lookup ? lookupOptions[field.key] ?? [] : (field.options ?? []).map((option) => ({ ...option }));
     if (resource.key === "subject-grades" && field.key === "student_enrollment_id") {
       const assignment = lookupOptions.teacher_assignment_id?.find((option) => option.value === String(form.teacher_assignment_id ?? ""));
       if (!assignment) return [];
-      return options.filter((option) => option.context?.gradeId === assignment.context?.gradeId && option.context?.academicYearId === assignment.context?.academicYearId);
+      return options.filter((option) => option.context?.classroomId === assignment.context?.classroomId && option.context?.semesterId === assignment.context?.semesterId);
+    }
+    if (resource.key === "questions" && field.key === "grade_id") {
+      if (!form.subject_id) return [];
+      return options.filter((option) => option.context?.subjectId === String(form.subject_id));
     }
     if (["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id") {
       const enrollment = lookupOptions.student_enrollment_id?.find((option) => option.value === String(form.student_enrollment_id ?? ""));
@@ -667,7 +762,12 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
     </div>
     <div className="panel crud-panel">
       <div className="crud-toolbar">
-        {resource.key === "questions" && <label className="crud-select-label">Filter mapel<select value={questionSubjectFilter} onChange={(event) => setQuestionSubjectFilter(event.target.value)}><option value="">Semua mapel</option>{(lookupOptions.subject_id ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
+        {resource.key === "questions" && <>
+          <label className="crud-select-label">Mapel<select value={questionSubjectFilter} onChange={(event) => setQuestionSubjectFilter(event.target.value)}><option value="">Semua mapel</option>{(lookupOptions.subject_id ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+          <label className="crud-select-label">Tingkatan<select value={questionLevelFilter} onChange={(event) => { setQuestionLevelFilter(event.target.value); setQuestionGradeFilter(""); }}><option value="">Semua tingkatan</option>{questionLevels.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+          <label className="crud-select-label">Kelas<select value={questionGradeFilter} disabled={!questionLevelFilter} onChange={(event) => setQuestionGradeFilter(event.target.value)}><option value="">{questionLevelFilter ? "Semua kelas" : "Pilih tingkatan dulu"}</option>{questionGrades.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+          <label className="crud-select-label">Semester<select value={questionSemesterFilter} onChange={(event) => setQuestionSemesterFilter(event.target.value)}><option value="">Semua semester</option>{(lookupOptions.semester_id ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        </>}
         {resource.key === "report-cards" && <>
           <label className="crud-select-label">Tingkatan<select value={reportLevelFilter} onChange={(event) => { setReportLevelFilter(event.target.value); setReportGradeFilter(""); setReportStudentFilter(""); }}><option value="">Semua tingkatan</option>{reportLevels.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           <label className="crud-select-label">Kelas<select value={reportGradeFilter} disabled={!reportLevelFilter} onChange={(event) => { setReportGradeFilter(event.target.value); setReportStudentFilter(""); }}><option value="">{reportLevelFilter ? "Semua kelas" : "Pilih tingkatan dulu"}</option>{reportGrades.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
@@ -677,14 +777,14 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
       </div>
       {error && !formOpen && <div className="crud-message is-error" role="alert">{error}</div>}
       {notice && <div className="crud-message is-success" role="status">{notice}</div>}
-      {busy && rows.length === 0 ? <p className="crud-empty">Memuat dataâ€¦</p> : orderedRows.length === 0 ? <div className="crud-empty"><strong>{rows.length ? "Tidak ada rapor yang sesuai filter." : `Belum ada ${resource.label.toLowerCase()}.`}</strong><span>{rows.length ? "Ubah filter tingkatan, kelas, atau santri." : "Tambahkan data pertama untuk memulai."}</span></div> : <>
+      {busy && rows.length === 0 ? <p className="crud-empty">Memuat data…</p> : orderedRows.length === 0 ? <div className="crud-empty"><strong>{rows.length ? "Tidak ada rapor yang sesuai filter." : `Belum ada ${resource.label.toLowerCase()}.`}</strong><span>{rows.length ? "Ubah filter tingkatan, kelas, atau santri." : "Tambahkan data pertama untuk memulai."}</span></div> : <>
         {selectedIds.length > 0 && <div className="crud-selection-bar"><span>{selectedIds.length} item dipilih</span>{canWrite && selectedIds.length === 1 && <button type="button" aria-label="Ubah data terpilih" title="Ubah" onClick={() => { const row = orderedRows.find((item) => item.id === selectedIds[0]); if (row) openForm(row); }}><Icon name="edit" size={16} /></button>}<button type="button" aria-label="Ekspor pilihan" title="Ekspor pilihan" onClick={() => exportRowsCsv(orderedRows.filter((row) => selectedIds.includes(row.id)))}><Icon name="download" size={16} /></button>{canWrite && <button type="button" className="danger" aria-label="Hapus pilihan" title="Hapus pilihan" disabled={busy} onClick={() => void removeSelected()}><Icon name="trash" size={16} /></button>}<button type="button" className="crud-selection-clear" aria-label="Bersihkan pilihan" title="Bersihkan pilihan" onClick={() => setSelectedIds([])}><Icon name="close" size={16} /></button></div>}
-        <div className="crud-table-wrap"><table className="crud-table"><thead><tr><th className="crud-check-cell"><input aria-label="Pilih semua baris" type="checkbox" checked={orderedRows.length > 0 && selectedIds.length === orderedRows.length} onChange={selectAllRows} /></th><th>Nama <span>Detail</span></th>{visibleTableFields.map((field) => <th key={field.key}>{field.label}</th>)}<th aria-label="Aksi" /></tr></thead><tbody>{orderedRows.map((row, index) => { const subjectName = String((row.subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel"); const previousSubjectName = index > 0 ? String((orderedRows[index - 1].subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel") : ""; return <Fragment key={row.id}>{resource.key === "questions" && subjectName !== previousSubjectName && <tr className="crud-group-row"><th colSpan={visibleTableFields.length + 3}>{subjectName}</th></tr>}<tr className={selectedIds.includes(row.id) ? "is-selected" : ""}><td className="crud-check-cell"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /></td><td className="crud-identity-cell"><strong>{displayRowValue(row, primaryField)}</strong>{identityDetailField && <small>{displayRowValue(row, identityDetailField)}</small>}</td>{visibleTableFields.map((field) => <td key={field.key} className={field.kind === "number" ? "is-number" : ""}>{displayRowValue(row, field)}</td>)}<td><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></td></tr></Fragment>; })}</tbody></table></div>
-        <div className="crud-mobile-list">{orderedRows.map((row) => <article className={`crud-mobile-card${selectedIds.includes(row.id) ? " is-selected" : ""}`} key={row.id}><div className="crud-mobile-card-head"><label className="crud-mobile-select"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /><strong>{displayRowValue(row, primaryField) || `Data #${row.id}`}</strong></label><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></div><div className="crud-mobile-details">{detailFields.map((field) => <div key={field.key}><span>{field.label}</span><strong>{displayRowValue(row, field)}</strong></div>)}</div></article>)}</div>      </>}
+        <div className="crud-table-wrap"><table className="crud-table"><thead><tr><th className="crud-check-cell"><input aria-label="Pilih semua baris" type="checkbox" checked={orderedRows.length > 0 && selectedIds.length === orderedRows.length} onChange={selectAllRows} /></th><th>{resource.key === "report-cards" ? "NIK / Nama Santri" : "Nama"} <span>Detail</span></th>{visibleTableFields.map((field) => <th key={field.key}>{field.label}</th>)}<th aria-label="Aksi" /></tr></thead><tbody>{orderedRows.map((row, index) => { const subjectName = String((row.subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel"); const previousSubjectName = index > 0 ? String((orderedRows[index - 1].subject as Record<string, unknown> | undefined)?.name ?? "Tanpa mapel") : ""; const classroom = row.classroom as Record<string, unknown> | undefined; const grade = classroom?.grade as Record<string, unknown> | undefined; const level = grade?.level as Record<string, unknown> | undefined; return <Fragment key={row.id}>{resource.key === "questions" && subjectName !== previousSubjectName && <tr className="crud-group-row"><th colSpan={visibleTableFields.length + 3}>{subjectName}</th></tr>}<tr className={selectedIds.includes(row.id) ? "is-selected" : ""}><td className="crud-check-cell"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /></td><td className="crud-identity-cell"><strong>{displayRowValue(row, primaryField)}</strong>{identityDetailField && <small>{displayRowValue(row, identityDetailField)}</small>}{resource.key === "questions" && <small>{questionMetadata(row)}</small>}{resource.key === "report-cards" && <small>{[level?.name, grade?.name].filter(Boolean).join(" / ")}</small>}</td>{visibleTableFields.map((field) => <td key={field.key} className={field.kind === "number" ? "is-number" : ""}>{displayRowValue(row, field)}</td>)}<td><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></td></tr></Fragment>; })}</tbody></table></div>
+        <div className="crud-mobile-list">{orderedRows.map((row) => <article className={`crud-mobile-card${selectedIds.includes(row.id) ? " is-selected" : ""}`} key={row.id}><div className="crud-mobile-card-head"><label className="crud-mobile-select"><input aria-label={`Pilih baris ${row.id}`} type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleSelectedRow(row.id)} /><strong>{displayRowValue(row, primaryField) || `Data #${row.id}`}</strong></label><div className="crud-row-actions">{resource.key === "report-cards" && <button type="button" className="crud-icon-action" aria-label="Lihat rapor" title="Lihat rapor" disabled={busy} onClick={() => void previewReport(row)}><Icon name="eye" size={15} /></button>}{canWrite && <><button type="button" className="crud-icon-action" aria-label="Ubah data" title="Ubah" onClick={() => openForm(row)}><Icon name="edit" size={15} /></button><button type="button" className="crud-icon-action danger" aria-label="Hapus data" title="Hapus" onClick={() => void remove(row)}><Icon name="trash" size={15} /></button></>}</div></div><div className="crud-mobile-details">{detailFields.map((field) => <div key={field.key}><span>{field.label}</span><strong>{displayRowValue(row, field)}</strong></div>)}{resource.key === "questions" && <div><span>Detail bank soal</span><strong>{questionMetadata(row)}</strong></div>}</div></article>)}</div>      </>}
     </div>
-    {preview && <div className="crud-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}><section className="crud-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="crud-preview-title"><header className="crud-preview-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> PRATINJAU DOKUMEN</span><h2 id="crud-preview-title">{preview.kind === "questions" ? "Pratinjau bank soal" : "Pratinjau rapor"}</h2><p>Periksa susunan dokumen sebelum mengunduh atau mencetak.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup pratinjau" onClick={() => setPreview(null)}>Ã—</button></header><div className="crud-preview-actions"><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "word") : exportReports(preview.reports, "word")}>Word</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "excel") : exportReports(preview.reports, "excel")}>Excel</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "pdf") : exportReports(preview.reports, "pdf")}>PDF</button></div><iframe className="crud-preview-frame" title="Pratinjau dokumen" srcDoc={preview.document} /></section></div>}
-    {formOpen && <div className="crud-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="crud-modal" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title"><form onSubmit={save}><div className="crud-form-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> FORMULIR AKADEMIK</span><h2 id="crud-modal-title">{editing ? "Ubah data" : `Tambah ${resource.label}`}</h2><p>Lengkapi informasi {resource.label.toLowerCase()} di bawah ini.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup formulir" onClick={closeForm}>Ã—</button></div>{error && <div className="crud-message is-error" role="alert">{error}</div>}<div className="crud-fields">{resource.fields.map((field) => <label key={field.key} className={field.kind === "boolean" ? "crud-checkbox" : ""}>{field.kind === "boolean" ? <><input type="checkbox" checked={Boolean(form[field.key])} onChange={(event) => setForm({ ...form, [field.key]: event.target.checked })} />{field.label}</> : <>{field.label}{field.kind === "textarea" ? <textarea dir="auto" required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} /> : field.kind === "select" ? <select required={field.required} disabled={(resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id) || (["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id)} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value, ...(resource.key === "subject-grades" && field.key === "teacher_assignment_id" ? { student_enrollment_id: "" } : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "student_enrollment_id" ? { semester_id: "" } : {}) })}><option value="">{resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id ? "Pilih mapel/penugasan dulu" : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id ? "Pilih santri dulu" : `Pilih ${field.label.toLowerCase()}`}</option>{selectOptions(field).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input type={field.kind ?? "text"} required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} />}</>}</label>)}{resource.key === "questions" && <>
-        {form.type === "multiple_choice" && <fieldset className="question-choice-editor"><legend>Pilihan jawaban</legend><p>Tulis pilihan dalam teks biasa. Huruf Aâ€“D diatur otomatis.</p>{questionChoices.map((choice, index) => <label key={choice.label}><span>{choice.label}</span><input dir="auto" value={choice.text} onChange={(event) => setQuestionChoices((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder={`Pilihan ${choice.label}`} /></label>)}</fieldset>}
+    {preview && <div className="crud-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreview(null); }}><section className="crud-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="crud-preview-title"><header className="crud-preview-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> PRATINJAU DOKUMEN</span><h2 id="crud-preview-title">{preview.kind === "questions" ? "Pratinjau bank soal" : "Pratinjau rapor"}</h2><p>Periksa susunan dokumen sebelum mengunduh atau mencetak.</p></div><button type="button" className="crud-modal-close" aria-label="Tutup pratinjau" onClick={() => setPreview(null)}>×</button></header><div className="crud-preview-actions"><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "word") : exportReports(preview.reports, "word")}>Word</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "excel") : exportReports(preview.reports, "excel")}>Excel</button><button type="button" onClick={() => preview.kind === "questions" ? exportQuestions(preview.questions, "pdf") : exportReports(preview.reports, "pdf")}>PDF</button></div><iframe className="crud-preview-frame" title="Pratinjau dokumen" srcDoc={preview.document} /></section></div>}
+    {formOpen && <div className="crud-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}><section className="crud-modal" role="dialog" aria-modal="true" aria-labelledby="crud-modal-title"><form onSubmit={save}><div className="crud-form-heading"><div><span className="eyebrow"><span className="eyebrow-dot" /> FORMULIR AKADEMIK</span><h2 id="crud-modal-title">{editing ? "Ubah data" : `Tambah ${resource.label}`}</h2><p>{resource.key === "users" ? "Pilih data guru untuk menyamakan nama dan email akun. Akses guru mapel dan wali kelas mengikuti penugasan aktif." : `Lengkapi informasi ${resource.label.toLowerCase()} di bawah ini.`}</p></div><button type="button" className="crud-modal-close" aria-label="Tutup formulir" onClick={closeForm}>×</button></div>{error && <div className="crud-message is-error" role="alert">{error}</div>}<div className="crud-fields">{resource.fields.map((field) => <label key={field.key} className={field.kind === "boolean" ? "crud-checkbox" : ""}>{field.kind === "boolean" ? <><input type="checkbox" checked={Boolean(form[field.key])} onChange={(event) => setForm({ ...form, [field.key]: event.target.checked })} />{field.label}</> : <>{field.label}{field.kind === "textarea" ? <textarea dir="auto" required={field.required} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} /> : field.kind === "select" ? <select required={field.required} disabled={(resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id) || (["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id)} value={String(form[field.key] ?? "")} onChange={(event) => updateSelectValue(field, event.target.value)}><option value="">{resource.key === "subject-grades" && field.key === "student_enrollment_id" && !form.teacher_assignment_id ? "Pilih mapel/penugasan dulu" : ["student-assessments", "homeroom-records"].includes(resource.key) && field.key === "semester_id" && !form.student_enrollment_id ? "Pilih santri dulu" : `Pilih ${field.label.toLowerCase()}`}</option>{selectOptions(field).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input type={field.kind ?? "text"} readOnly={resource.key === "users" && ["name", "email"].includes(field.key) && Boolean(form.teacher_id)} required={field.required || (resource.key === "users" && field.key === "password" && !editing)} value={String(form[field.key] ?? "")} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} />}</>}</label>)}{resource.key === "questions" && <>
+        {form.type === "multiple_choice" && <fieldset className="question-choice-editor"><legend>Pilihan jawaban</legend><p>Tulis pilihan dalam teks biasa. Huruf A–D diatur otomatis.</p>{questionChoices.map((choice, index) => <label key={choice.label}><span>{choice.label}</span><input dir="auto" value={choice.text} onChange={(event) => setQuestionChoices((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder={`Pilihan ${choice.label}`} /></label>)}</fieldset>}
         {form.type === "multiple_choice" ? <label>Kunci jawaban<select required value={String(form.answer_key ?? "")} onChange={(event) => setForm({ ...form, answer_key: event.target.value })}><option value="">Pilih jawaban benar</option>{questionChoices.filter((choice) => choice.text.trim()).map((choice) => <option key={choice.label} value={choice.label}>{choice.label}. {choice.text}</option>)}</select></label> : <label>Jawaban / pedoman jawaban<textarea dir="auto" value={String(form.answer_key ?? "")} onChange={(event) => setForm({ ...form, answer_key: event.target.value })} placeholder={form.type === "essay" ? "Isi pokok jawaban atau rubrik penilaian" : "Isi jawaban yang diharapkan"} /></label>}
       </>}{resource.key === "homeroom-records" && <div className="homeroom-form-fields">
         <section className="homeroom-section"><h3>A. Sikap</h3><div className="homeroom-evaluation-grid">
@@ -695,6 +795,6 @@ export function CrudWorkspace({ section, title, selectedResource, onResourceChan
         </div></section>
         <section className="homeroom-section"><h3>C. Penilaian Kepribadian</h3><div className="homeroom-personality-grid">{Object.keys(homeroomForm.personality).map((key) => <label key={key}>{key}<select required value={homeroomForm.personality[key]} onChange={(event) => setHomeroomForm({ ...homeroomForm, personality: { ...homeroomForm.personality, [key]: event.target.value } })}><option value="">Pilih nilai</option>{["A", "B", "C", "D"].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>)}</div></section>
         <section className="homeroom-section"><h3>D. Kehadiran (hari)</h3><div className="homeroom-personality-grid"><label>Sakit<input type="number" min="0" step="1" required value={homeroomForm.sickDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, sickDays: event.target.value })} /></label><label>Izin<input type="number" min="0" step="1" required value={homeroomForm.leaveDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, leaveDays: event.target.value })} /></label><label>Tanpa keterangan<input type="number" min="0" step="1" required value={homeroomForm.unexplainedDays} onChange={(event) => setHomeroomForm({ ...homeroomForm, unexplainedDays: event.target.value })} /></label></div></section>
-      </div>}</div><div className="crud-form-actions"><button className="crud-cancel" type="button" onClick={closeForm} disabled={busy}>Batal</button><button className="crud-primary" disabled={busy} type="submit">{busy ? "Menyimpanâ€¦" : editing ? "Simpan perubahan" : "Simpan data"}</button></div></form></section></div>}
+      </div>}</div><div className="crud-form-actions"><button className="crud-cancel" type="button" onClick={closeForm} disabled={busy}>Batal</button><button className="crud-primary" disabled={busy} type="submit">{busy ? "Menyimpan…" : editing ? "Simpan perubahan" : "Simpan data"}</button></div></form></section></div>}
   </section>;
 }

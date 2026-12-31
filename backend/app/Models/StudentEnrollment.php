@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StudentEnrollment extends Model
 {
-    protected $fillable = ['student_id', 'classroom_id', 'academic_year_id', 'status', 'started_on', 'ended_on'];
+    protected $fillable = ['student_id', 'classroom_id', 'academic_year_id', 'semester_id', 'status', 'started_on', 'ended_on'];
 
     protected function casts(): array
     {
@@ -28,6 +28,11 @@ class StudentEnrollment extends Model
     public function academicYear(): BelongsTo
     {
         return $this->belongsTo(AcademicYear::class);
+    }
+
+    public function semester(): BelongsTo
+    {
+        return $this->belongsTo(Semester::class);
     }
 
     public function grades(): HasMany
